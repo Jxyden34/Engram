@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 concurrency:
   group: engram-auto-draft-release
@@ -90,10 +90,21 @@ jobs:
             echo "Existing tag $RELEASE_TAG has no release; manual review required." >&2
             exit 1
           fi
+          # Draft releases do not reliably create a Git tag until publication.
+          # Create the immutable release tag explicitly at the validated commit.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            --field "ref=refs/tags/$RELEASE_TAG" \
+            --field "sha=$RELEASE_SHA" >/dev/null
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --draft --generate-notes \
+            --draft --verify-tag --generate-notes \
             --title "Engram $RELEASE_TAG"
           echo "Drafted $RELEASE_TAG at version-change commit $RELEASE_SHA."
+          # GITHUB_TOKEN-created tag push events do not launch other Actions.
+          # Explicit workflow_dispatch is permitted, ensuring installer CI runs.
+          gh workflow run installers.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref "$RELEASE_TAG"
+          echo "Installer build requested for the exact version tag."
           echo "Production still requires a human Publish release action."
