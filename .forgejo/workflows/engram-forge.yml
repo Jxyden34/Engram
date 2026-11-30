@@ -1,0 +1,42 @@
+
+name: Engram - FORGE CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - ".forgejo/workflows/engram-forge.yml"
+
+jobs:
+  frontend-tests:
+    name: Engram Frontend Tests
+    runs-on: forge-ci
+
+    steps:
+      - name: Checkout Engram
+        uses: actions/checkout@v4
+
+      - name: Check build environment
+        run: |
+          echo "Running on FORGE-CI-01"
+          node --version
+          npm --version
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+
+      - name: Test navigation
+        working-directory: web
+        run: npm run test:navigation
+
+      - name: Test graph
+        working-directory: web
+        run: npm run test:graph
+
+      - name: Test login redirects
+        working-directory: web
+        run: npm run test:return-path
