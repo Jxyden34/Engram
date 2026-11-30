@@ -160,8 +160,13 @@ with matching image tags, and absence of unsafe background services.
 - A failed staging deploy does **not** touch Blackwall, but may leave
   staging partially updated. Investigate/fix staging before promotion.
 - The controller does not delete staging data, orphaned volumes or images.
-  Apply an operator-controlled retention/cleanup policy after verification;
-  stage-only reset is `docker compose -p engram-staging -f docker-compose.yml
+  The dedicated VM's `ops/staging/cleanup.sh --prune-old-images`
+  removes only unused dangling images older than 14 days. A stage-only,
+  explicitly confirmed volume reset is available with
+  `ENGRAM_STAGING_CONFIRM_RESET=delete-staging-only` and
+  `ops/staging/cleanup.sh --reset-stage-volumes`; it is destructive and
+  must never be run on Blackwall.
+  For a manual clean stage reset, the equivalent Compose command is `docker compose -p engram-staging -f docker-compose.yml
   -f ops/staging/images.yml down -v` **on the staging VM only**, using a
   configured `ENGRAM_RELEASE_SHA`. This irreversibly deletes staging data.
 
