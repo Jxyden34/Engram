@@ -1,4 +1,4 @@
-name: Automatic draft release
+name: Automatic release and deploy
 
 on:
   workflow_run:
@@ -12,12 +12,12 @@ permissions:
   actions: write
 
 concurrency:
-  group: engram-auto-draft-release
+  group: engram-auto-release
   cancel-in-progress: false
 
 jobs:
   prepare:
-    name: Draft only version-changing green main commits
+    name: Publish only version-changing green main commits
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     steps:
@@ -74,7 +74,7 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "Verified version bump $previous -> $version at $release_sha with green CI."
 
-      - name: Create draft without publishing
+      - name: Publish validated release and request production deployment
         if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,7 +82,7 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          # Do not overwrite releases, move tags or mutate production.
+          # Never overwrite or republish an existing release or move a tag.
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; skipping."
             exit 0
@@ -91,21 +91,27 @@ jobs:
             echo "Existing tag $RELEASE_TAG has no release; manual review required." >&2
             exit 1
           fi
-          # Draft releases do not reliably create a Git tag until publication.
-          # Create the immutable release tag explicitly at the validated commit.
+          # Pin the immutable release tag to the exact green version-change commit.
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             --field "ref=refs/tags/$RELEASE_TAG" \
             --field "sha=$RELEASE_SHA" >/dev/null
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --draft --verify-tag --generate-notes \
+            --verify-tag --generate-notes \
             --title "Engram $RELEASE_TAG"
-          echo "Drafted $RELEASE_TAG at version-change commit $RELEASE_SHA."
+          echo "Published $RELEASE_TAG at version-change commit $RELEASE_SHA."
           # GITHUB_TOKEN-created tag push events do not launch other Actions.
           # Explicit workflow_dispatch is permitted, ensuring installer CI runs.
           gh workflow run installers.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref "$RELEASE_TAG"
           echo "Installer build requested for the exact version tag."
-          echo "Production still requires a human Publish release action."
+          # GITHUB_TOKEN-created release events do not launch other Actions.
+          # Dispatch the guarded bridge explicitly. It independently verifies
+          # the published release, CI and immutable tag before production.
+          gh workflow run forge-bridge.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f release_sha="$RELEASE_SHA"
+          echo "Requested verified production promotion of $RELEASE_TAG ($RELEASE_SHA)."
