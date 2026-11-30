@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.1 — 2026-11-30
+
+- Add **Memory Time Capsule** to the existing Memories page: resurface a random older memory, view a brief excerpt, and open the complete record.
+- Keep resurfacing read-only and scoped to the selected project; exclude deleted, archived and expired historical memories, and prefer entries created at least 30 days ago.
+- Add API permission, selection, fallback, empty-state and non-mutating regression tests.
+- Synchronize FastAPI health/OpenAPI, MCP, DR monitor, web, mobile preview source and native installer version metadata to v3.2.1.
+- Retain the native mobile `alpha1` channel and compatible runtime; native binary distribution still requires device qualification.
+- No database migration is required for this patch release.
+
 ## 3.2.0 — 2026-11-18
 
 - Add optional per-project Telegram delivery with a test message and bounded retries.

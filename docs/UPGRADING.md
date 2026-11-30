@@ -227,6 +227,18 @@ Do not blindly overwrite the only production copy without first preserving the f
 8. Keep secrets outside Git.
 
 
+## v3.2.1
+
+This patch adds the read-only **Memory Time Capsule** panel to the Memories page and
+updates release/version metadata. **No new database migration is required** from
+v3.2.0. Confirm recent encrypted PostgreSQL and object backups, then deploy the
+approved `forge-<full commit SHA>` API/web images through the existing FORGE
+GitOps release process. Validate `/health` reports `3.2.1`, the web **Health &
+about** page reports the new version, and the Memories Time Capsule panel loads
+a project-scoped memory (or a clear empty state). Keep production secrets and
+volumes unchanged. Mobile source metadata is updated, but native binary
+qualification remains independent.
+
 ## v3.2.0
 
 Back up PostgreSQL and source storage before upgrading. Apply
