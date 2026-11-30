@@ -1,5 +1,14 @@
 # Engram mobile preview (iOS and Android)
 
+## v3.4.0 native Timeline offline cache
+
+The Timeline screen now saves a bounded device-local snapshot of up to 20 recent events, scoped to the connected server, signed-in account and selected project. Cached events are labelled as offline and may be stale. Reconnect and press **Refresh** for new events. Event filters work on a cached snapshot; opening a source memory is unavailable while offline because the full source must be authorised and fetched from its project. **Settings → Clear project offline memories and timeline** removes the current project's local snapshots; it does not delete server data. Long event descriptions are explicitly marked as excerpts in SecureStore. Do not confuse this small cache with a full offline server replica.
+
+The v3.4.0 source changes do not contain a signed mobile app. Android versionCode `16` and iOS buildNumber `13` are future build metadata; the `alpha1` runtime remains `2.7.0-alpha1-native3`. Native camera/photo share-sheet integration and real-device qualification remain tracked at [issue #196](https://github.com/Jxyden34/Engram/issues/196).
+
+Photo capture is currently available in the **web Documents page**, including from a mobile browser where the camera file input is supported, not through a new native Expo camera plugin.
+
+
 ## v3.3.0 mobile companion expansion: native Timeline
 
 A new **Timeline** tab in the native Library section lists up to 200 events scoped to your currently selected project via the existing authenticated `/api/v1/timeline/events` API. Filter by event type or search event titles, descriptions, types and linked entity names. Events display the event time, title, description, importance and any linked entities. When an event names a source memory, **Open source memory** fetches it through that same project's authenticated API scope and opens the memory detail view. The list is read-only in v3.3.0: create and edit events through the web Timeline, and refresh the native list after changes.
