@@ -268,6 +268,7 @@ async def upload_photo(file: UploadFile, actor: str, owner_id: str | None):
             "original_filename": safe_name,
             "review_required": True,
         },
+        dedupe=False,  # Distinct captures retain their own provenance.
     )
 
 
