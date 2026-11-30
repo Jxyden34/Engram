@@ -280,3 +280,12 @@ Check:
 5. Mobile Timeline falls back to labelled local snapshots on network failure and removes only current-project snapshots when cleared.
 
 Mobile app signing and native/device qualification remain separate. Audio/video and scanned PDF OCR are not part of this release.
+
+
+## v3.4.1 scanned PDF OCR
+
+The backend/worker image adds `poppler-utils` so scanned documents can be rasterised locally, then processed by the existing `tesseract-ocr`. No new environment variable or database migration is required.
+
+Upload a 1-page scanned PDF and verify it reaches **ready**, with searchable OCR text and a reviewable source document. Ordinary searchable PDFs should retain text without OCR. An encrypted PDF, an unreadable/blank scan or a scanned PDF above the **8-page / 12 MiB** OCR cap must show a clear document error and must not invent facts.
+
+The original file stays available under document permissions; candidate memory creation remains a separate human approval. A PDF containing some selectable text uses the existing text extraction and does not OCR its remaining image-only pages in this increment. Larger mixed-media PDFs require follow-up work tracked in [#197](https://github.com/Jxyden34/Engram/issues/197).

@@ -1,6 +1,7 @@
 import io
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from docx import Document
 from icalendar import Calendar
@@ -62,6 +63,70 @@ def validate_jpeg(raw: bytes) -> None:
         position += length
     if not saw_frame:
         raise ValueError("JPEG frame dimensions not found")
+
+
+
+# Convert scanned PDFs using local Poppler and Tesseract only. The limits guard
+# CPU, memory, image decompression and worker-duration abuse.
+MAX_SCANNED_PDF_BYTES = 12 * 1024 * 1024
+MAX_SCANNED_PDF_PAGES = 8
+MAX_RENDERED_PNG_BYTES = 20 * 1024 * 1024
+
+
+def extract_pdf_text(raw: bytes) -> str:
+    reader = PdfReader(io.BytesIO(raw))
+    if reader.is_encrypted:
+        raise ValueError("Encrypted PDFs must be decrypted before upload")
+    pages = len(reader.pages)
+    if not pages:
+        raise ValueError("PDF has no pages")
+
+    # Ordinary, text-bearing PDFs keep the existing, lossless text path.
+    texts = [page.extract_text() or "" for page in reader.pages]
+    if any(value.strip() for value in texts):
+        return "\n\n".join(texts)
+
+    if len(raw) > MAX_SCANNED_PDF_BYTES:
+        raise ValueError("Scanned PDF exceeds the 12 MiB local OCR limit")
+    if pages > MAX_SCANNED_PDF_PAGES:
+        raise ValueError("Scanned PDF exceeds the 8-page local OCR limit; split the file")
+    if not raw.startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF header")
+
+    recognised: list[str] = []
+    with TemporaryDirectory(prefix="engram-pdf-ocr-") as workdir:
+        document_path = Path(workdir) / "source.pdf"
+        document_path.write_bytes(raw)
+        for page_number in range(1, pages + 1):
+            target = Path(workdir) / f"page-{page_number}"
+            render = subprocess.run(
+                [
+                    "pdftoppm", "-f", str(page_number), "-l", str(page_number),
+                    "-singlefile", "-scale-to", "1800", "-png",
+                    str(document_path), str(target),
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                timeout=30, check=False,
+            )
+            if render.returncode != 0:
+                raise ValueError(f"Local PDF rendering failed on page {page_number}")
+            image_path = target.with_suffix(".png")
+            if not image_path.exists() or image_path.stat().st_size > MAX_RENDERED_PNG_BYTES:
+                raise ValueError(f"PDF page {page_number} could not be rendered safely")
+            image = image_path.read_bytes()
+            validate_png(image)
+            result = subprocess.run(
+                ["tesseract", "stdin", "stdout", "-l", "eng"],
+                input=image, capture_output=True, timeout=30, check=False,
+            )
+            if result.returncode != 0:
+                raise ValueError(f"Local PDF OCR failed on page {page_number}")
+            page_text = result.stdout.decode("utf-8", errors="replace").strip()
+            if page_text:
+                recognised.append(page_text)
+    if not recognised:
+        raise ValueError("Scanned PDF contains no recognisable text")
+    return "\n\n".join(recognised)[:settings().capture_max_chars]
 
 
 def extract_calendar_text(raw: bytes) -> str:
@@ -134,8 +199,7 @@ def extract_text(filename: str, raw: bytes) -> str:
         return raw.decode("utf-8", errors="replace")
 
     if suffix == ".pdf":
-        reader = PdfReader(io.BytesIO(raw))
-        return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+        return extract_pdf_text(raw)
 
     if suffix == ".docx":
         doc = Document(io.BytesIO(raw))
