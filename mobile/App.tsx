@@ -10,15 +10,16 @@ import MemoryDetail from './src/MemoryDetail';
 import Ask from './src/Ask';
 import Inbox from './src/Inbox';
 import Notifications from './src/Notifications';
+import Timeline from './src/Timeline';
 import VoiceCapture from './src/VoiceCapture';
 import { captureTemplates } from './src/memoryTools';
 import appConfig from './app.json';
 
 const KEY = 'engram_mobile_session';
 const logo = require('./assets/icon.png');
-type Tab = 'Capture' | 'Inbox' | 'Memories' | 'Search' | 'Ask' | 'Agent' | 'Workspace' | 'Notifications' | 'Settings';
+type Tab = 'Capture' | 'Inbox' | 'Memories' | 'Timeline' | 'Search' | 'Ask' | 'Agent' | 'Workspace' | 'Notifications' | 'Settings';
 const sections: { title: string; tabs: Tab[] }[] = [
-  { title: 'Library', tabs: ['Memories', 'Search', 'Ask'] },
+  { title: 'Library', tabs: ['Memories', 'Timeline', 'Search', 'Ask'] },
   { title: 'Workspace', tabs: ['Workspace', 'Agent', 'Notifications'] },
   { title: 'Capture & review', tabs: ['Capture', 'Inbox'] },
   { title: 'System', tabs: ['Settings'] },
@@ -474,6 +475,7 @@ export default function App() {
             <ScrollView horizontal style={styles.filterRow} contentContainerStyle={styles.filterContent} showsHorizontalScrollIndicator={false}>{memoryTypes.map(type => <Pressable key={type} style={[styles.chip, memoryType === type && styles.chipActive]} accessibilityRole="button" accessibilityState={{ selected: memoryType === type }} accessibilityLabel={`Filter ${type} memories`} onPress={() => setMemoryType(type)}><Text style={styles.chipText}>{type.replaceAll('_', ' ')}</Text></Pressable>)}</ScrollView>
             {visibleMemories.map(card)}{!visibleMemories.length && <Text style={styles.empty}>{favoritesOnly && !favorites.length ? 'Open a memory and tap Save favourite to keep it here.' : 'No memories match this filter.'}</Text>}</>}
       </>}
+      {tab === 'Timeline' && <Timeline key={`${session.origin}:${session.username}:${session.projectId}`} projectId={session.projectId} projectName={projects.find(project => project.id === session.projectId)?.name || session.projectName || 'this project'} request={path => call(session, path)} onOpenSource={async id => { const source = await call<Memory>(session, `/api/v1/memories/${encodeURIComponent(id)}`); setSelected(source); setTab('Memories'); }} />}
       {tab === 'Search' && <><Text style={styles.section}>Search this project</Text><TextInput style={styles.input} value={query} onChangeText={value => { setQuery(value); setResults(null); setSelected(null); setSearchIsOffline(false); }} placeholder="What are you looking for?" placeholderTextColor={colors.muted} returnKeyType="search" onSubmitEditing={runSearch} />
         <Pressable style={styles.primary} disabled={busy || !query.trim()} onPress={runSearch}><Text style={styles.primaryText}>Search</Text></Pressable>
         {searchIsOffline && <Text style={styles.hint}>Offline results from {offlineLibrary.items.length} saved memories, including favourites. Connect for full search.</Text>}
