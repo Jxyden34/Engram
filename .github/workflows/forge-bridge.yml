@@ -228,7 +228,7 @@ jobs:
           set -euo pipefail
           test -n "$FORGEJO_TOKEN"
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$FORGEJO_BASE" =~ ^http://100\\.[0-9]+\\.[0-9]+\\.[0-9]+:3000$ ]] || exit 1
+          [[ "$FORGEJO_BASE" =~ ^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000$ ]] || exit 1
 
           # GitHub releases and Forgejo image builds are separate workflows.
           # Check both exact-SHA package versions before production dispatch.
