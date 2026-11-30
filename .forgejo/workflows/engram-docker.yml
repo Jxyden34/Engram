@@ -1,0 +1,47 @@
+
+name: Engram - FORGE Docker Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-images:
+    name: Build Engram Docker Images
+    runs-on: forge-ci
+    container:
+      image: docker:29-cli
+
+    steps:
+      - name: Install Git
+        run: apk add --no-cache git
+
+      - name: Checkout exact mirrored commit
+        run: |
+          git init
+          git remote add origin https://github.com/Jxyden34/Engram.git
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Check Docker connection
+        run: |
+          docker info --format 'Docker engine: {{.ServerVersion}}'
+
+      - name: Build Engram API
+        run: |
+          docker build \
+            -t "engram-api:forge-${GITHUB_SHA}" \
+            ./backend
+
+      - name: Build Engram Web
+        run: |
+          docker build \
+            -t "engram-web:forge-${GITHUB_SHA}" \
+            ./web
+
+      - name: Show built images
+        run: |
+          docker image ls eng ram 2>/dev/null || true
+          docker image inspect \
+            "engram-api:forge-${GITHUB_SHA}" \
+            "engram-web:forge-${GITHUB_SHA}" \
+            --format '{{.RepoTags}}'
