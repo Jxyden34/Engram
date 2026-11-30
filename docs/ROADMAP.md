@@ -12,7 +12,9 @@ This roadmap tracks the evolution of Engram from a secure personal memory store 
 - 🟢 Current
 - 🟡 Planned
 - 🔵 Later
-- 🧪 Experimental
+- 🧪 Experimental / implemented but not yet qualified in a real provider or on physical devices
+
+**Status rule:** ✅ means the documented functionality has shipped with tests; 🟢 means an active implementation or qualification track, **not** that every bullet is finished. 🧪 identifies preview functionality awaiting live checks. 🟡 and 🔵 remain outstanding. A successful CI build is not proof of a signed mobile app, production integration or recovery drill.
 
 ## Alpha1 — mobile review and filtered Ask 🧪
 
@@ -33,8 +35,8 @@ companion distribution keeps its preview channel and recorded device gates.
 
 | Track | Current position | Scope |
 | --- | --- | --- |
-| Stable server | **[v3.2.1](https://github.com/Jxyden34/Engram/releases/tag/v3.2.1)** | Memory Time Capsule, notifications, optional Telegram delivery, Calendar sync, and the v3.1 workspace. |
-| Native companion | **v2.7.0-alpha1 preview** | Companion source is on `main`; build 8 and native iOS speech still need device qualification. Installed-app runtime and update channels are unchanged. |
+| Stable server | **[v3.3.0](https://github.com/Jxyden34/Engram/releases/tag/v3.3.0)** (latest published at this audit) | Native companion Timeline source, Memory Time Capsule, notifications, Telegram delivery, Calendar sync and the v3.1 workspace. |
+| Native companion | **v3.3.0 source / `alpha1` runtime preview** | Native Timeline, offline favourites, text share, capture and review exist in source. Signed iOS/Android binaries and physical-device qualification are still outstanding. |
 
 v2.7.0 returns to the 2.x numbering by user approval after v6.5.0. Earlier
 feature milestones and release entries retain their historical version numbers.
@@ -322,7 +324,7 @@ Cover:
 
 ---
 
-## v2.4 — Expanded Connectors ✅
+## v2.4 — Expanded Connectors 🟢
 
 Start with the read-only Gmail connector. Keep later sources out of the first
 release until sync, credential storage and source deletion behavior are proven.
@@ -646,7 +648,7 @@ not a promise of a hosted service date.
 
 ---
 
-# v3 — Personal Knowledge OS 🔵
+# v3 — Personal Knowledge OS 🟢
 
 ## v3.0 — Memory Agent ✅
 
@@ -708,44 +710,23 @@ Notify on:
 
 ## v3.3 — Mobile Companion Expansion 🟢
 
-**v3.3.0 source increment:** Native, project-scoped Timeline browsing, event-type and text filters, event dates and linked-entity context, and source-memory drill-down. The event list is intentionally read-only, relies on the existing authenticated server API, and has CI regression tests. No new migration or native module is required. The v3.3.0 source release does **not** count as a signed, qualified iOS/Android binary.
+**Released in v3.3.0:** Native project-scoped Timeline with date, entity/type/text filtering and linked-memory drill-down. Existing companion preview includes secure offline favourites, quick capture, voice transcript review, device Inbox, text/URL sharing, project search, Agent approvals and notifications.
 
-Already present in the mobile preview: secure local offline favourites (up to 10 per project), quick capture and device Inbox, reviewed voice transcripts, text/URL share-sheet capture, project search, Agent approvals and notifications. These remain subject to device qualification.
+**Included in the v3.4.0 candidate:** A bounded offline cache of up to 20 Timeline events per server/account/project, clearly labelled as cached. The user can explicitly remove it in Settings. It does not make the mobile app signed or device-qualified.
 
-Remaining v3.3 milestones: photo capture and provenance, native signed builds, offline-device qualification, and live-device tests for voice, share-sheet, project isolation and notification review. Timeline events are not stored offline yet.
+**Outstanding:** 🟡 Native photo camera and image share-sheet, signed iOS/Android binaries, physical-device and permissions qualification for voice, sharing, notifications, offline data and project isolation. [Follow-up #196](https://github.com/Jxyden34/Engram/issues/196).
 
-Potential capabilities:
+## v3.4 — Multimodal Memory 🟢
 
-- standalone signed mobile builds and offline favourites
-- quick capture and voice notes beyond the v2.7 preview
-- photos
-- share-sheet ingestion
-- search
-- timeline
-- approvals
-- notifications
+**Already shipped:** PNG screenshots and project source documents, local Tesseract OCR for PNG, and preservation of original uploaded files.
 
-## v3.4 — Multimodal Memory
+**v3.4.0 candidate:** Dedicated browser photo capture/upload with validated PNG/JPEG size and dimensions, source and capture provenance, local Tesseract OCR of JPEG photos and images, and the existing human-reviewed candidate Memory Inbox. OCR text is not silently accepted as a permanent memory. Bounded, project-scoped offline Timeline events from the v3.3 companion track are included in the same release.
 
-Support:
+**Outstanding:** 🟡 Local audio transcription, video frame/audio processing, OCR fallback for scanned PDF pages, multimodal preview/search and controlled retention, plus device qualification of photo capture. [Follow-up #197](https://github.com/Jxyden34/Engram/issues/197).
 
-- images
-- screenshots
-- audio
-- video
-- scanned documents
+## v3.5 — Personal Knowledge Graph Explorer 🔵
 
-## v3.5 — Personal Knowledge Graph Explorer
-
-Features:
-
-- entity clusters
-- timeline overlay
-- relationship confidence
-- source drill-down
-- memory history
-- conflict visualization
-- project boundaries
+Outstanding: 🟡 Entity clusters, timeline overlay, relationship confidence, source drill-down, memory history, conflict visualization and project boundaries in the interactive explorer. Existing knowledge graph and memory history are useful foundations, **not** proof the complete v3.5 explorer exists. [Follow-up #198](https://github.com/Jxyden34/Engram/issues/198).
 
 ---
 
@@ -764,25 +745,19 @@ Features:
 
 ---
 
-# Immediate Priorities
+# Active gaps, implementation and qualification
 
-1. ✅ Complete and qualify stable v2.5.5 Memory Intelligence.
-2. 🟢 Complete v2.7 beta4 voice capture and device-local Inbox without merging
-   preview work into the stable track.
-3. 🟡 Qualify v2.7 project isolation, mobile flows and proposal-only Agent
-   boundaries; then sequence alpha1 Ask filters, memory links and Agent review.
-4. 🧪 Qualify v3.1.0 GitHub webhook sync, additional source types, repository
-   filters, and connector diagnostics with a real GitHub App installation.
-5. 🟢 The Disaster Recovery dashboard, automated restore tests, and replication
-   are implemented. Verify the configured backup targets on each deployment.
-6. 🟡 Gmail read-only connector qualification, then calendar and cloud-storage
-   connectors.
-7. 🧪 Verify v3.1.0 project search with populated source types and filters.
-   Cross-project memory search requires an explicit selection and audit record.
-8. ✅ v2.8 reflection, briefs, consolidation, decay, archival, pinning and audited undo.
-9. 🔵 Managed-service readiness: verify onboarding and usage, then complete
-   team governance, quota controls, provisioning, and operational commitments.
-10. 🔵 v3 autonomous maintenance and notification capabilities.
+The [audited implementation matrix](ROADMAP-AUDIT.md) lists evidence, missing scope and exact GitHub issues. No unfinished capability is marked as shipped.
+
+1. 🟢 **v3.4 multimodal photo/OCR and offline Timeline:** finish PR CI, release and live smoke checks; keep audio/video/scanned-PDF processing in [#197](https://github.com/Jxyden34/Engram/issues/197).
+2. 🟡 **Mobile qualification and signing:** [#196](https://github.com/Jxyden34/Engram/issues/196).
+3. 🟡 **Microsoft 365, cloud files and notes:** [#199](https://github.com/Jxyden34/Engram/issues/199), [#200](https://github.com/Jxyden34/Engram/issues/200), [#201](https://github.com/Jxyden34/Engram/issues/201).
+4. 🧪 **Live connector and browser/mobile share verification:** [#204](https://github.com/Jxyden34/Engram/issues/204).
+5. 🧪 **Cross-project, OAuth, MCP and review isolation qualification:** [#205](https://github.com/Jxyden34/Engram/issues/205).
+6. 🔵 **Knowledge graph explorer:** [#198](https://github.com/Jxyden34/Engram/issues/198).
+7. 🔵 **Team governance and SSO/SCIM:** [#202](https://github.com/Jxyden34/Engram/issues/202).
+8. 🔵 **Managed readiness, quotas and privacy-respecting activation:** [#203](https://github.com/Jxyden34/Engram/issues/203).
+9. 🟡 **Production proof:** current issues [#173](https://github.com/Jxyden34/Engram/issues/173) disaster recovery, [#174](https://github.com/Jxyden34/Engram/issues/174) build/deploy notifications, [#175](https://github.com/Jxyden34/Engram/issues/175) alert delivery, and [#176](https://github.com/Jxyden34/Engram/issues/176) supply-chain/release security.
 
 ---
 
