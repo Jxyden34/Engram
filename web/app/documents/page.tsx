@@ -35,6 +35,7 @@ export default function DocumentsPage() {
   const [dragging, setDragging] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMessage, setPhotoMessage] = useState("");
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -407,9 +408,14 @@ export default function DocumentsPage() {
                   <td>{(d.byte_size / 1024 / 1024).toFixed(2)} MB</td>
                   <td className="meta">{dateText(d.created_at)}</td>
                   <td>
-                    <a className="ghostButton" href={`/api/v1/documents/${d.id}/download`}>
-                      Download
-                    </a>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {/\.(png|jpe?g)$/i.test(d.filename) && ["image/png", "image/jpeg"].includes(d.content_type) && <button className="ghostButton" type="button" aria-expanded={previewId === d.id} onClick={() => setPreviewId(previous => previous === d.id ? null : d.id)}>{previewId === d.id ? "Close preview" : "Preview"}</button>}
+                      <a className="ghostButton" href={`/api/v1/documents/${d.id}/download`}>Download</a>
+                    </div>
+                    {previewId === d.id && <div style={{ marginTop: 12 }}>
+                      {/* Direct same-origin request retains the authenticated session. */}
+                      <img loading="lazy" src={`/api/v1/documents/${encodeURIComponent(d.id)}/preview`} alt={`Preview of ${d.filename}`} style={{ display: "block", maxWidth: 260, maxHeight: 220, objectFit: "contain", borderRadius: 8, background: "#111317" }} />
+                    </div>}
                   </td>
                 </tr>
               ))}
