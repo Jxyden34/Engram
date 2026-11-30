@@ -129,7 +129,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Engram API",
-    version="3.2.1",
+    version="3.2.2",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
