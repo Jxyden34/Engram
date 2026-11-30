@@ -22,7 +22,7 @@ def blank_pdf(pages=1):
 def small_png():
     # The page renderer is mocked; validate_png checks the dimensions and magic.
     return (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" +
-            (32).to_bytes(4, "big") + (32).to_bytes(4, "big") + b"\x08\x02\x00\x00\x00")
+            (32).to_bytes(4, "big") + (32).to_bytes(4, "big") + b"\x08\x02\x00\x00\x00\x00\x00\x00\x00")
 
 
 def test_scanned_pdf_ocr_stays_local_and_cleans_temporary_files(monkeypatch):
