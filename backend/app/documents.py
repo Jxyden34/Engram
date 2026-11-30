@@ -20,6 +20,8 @@ from app.embeddings import embed_literal
 SUPPORTED_EXTENSIONS = {
     ".ics",
     ".png",
+    ".jpg",
+    ".jpeg",
     ".pdf",
     ".docx",
     ".txt",
