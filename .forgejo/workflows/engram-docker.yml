@@ -8,42 +8,18 @@ jobs:
   build-images:
     name: Build Engram Docker Images
     runs-on: forge-ci
+
     container:
       image: docker:29-cli
 
     steps:
       - name: Install Git
         run: apk add --no-cache git
-      
-      - name: Publish images to Forgejo Registry
-        if: github.ref == 'refs/heads/main'
-        env:
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          set -eu
-
-          REGISTRY="git.hindley.tech/jxyden34"
-          TAG="forge-${GITHUB_SHA}"
-
-          test -n "$REGISTRY_TOKEN"
-
-          trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
-
-          printf '%s' "$REGISTRY_TOKEN" |
-            docker login git.hindley.tech \
-              --username jxyden34 \
-              --password-stdin
-
-          docker tag "engram-api:$TAG" "$REGISTRY/engram-api:$TAG"
-          docker tag "engram-web:$TAG" "$REGISTRY/engram-web:$TAG"
-
-          docker push "$REGISTRY/engram-api:$TAG"
-          docker push "$REGISTRY/engram-web:$TAG"
-
-          echo "Published both images with tag $TAG"
 
       - name: Checkout exact mirrored commit
         run: |
+          set -eu
+
           git init
           git remote add origin https://github.com/Jxyden34/Engram.git
           git fetch --depth 1 origin "$GITHUB_SHA"
@@ -65,10 +41,54 @@ jobs:
             -t "engram-web:forge-${GITHUB_SHA}" \
             ./web
 
-      - name: Show built images
+      - name: Verify built images
         run: |
-          docker image ls eng ram 2>/dev/null || true
           docker image inspect \
             "engram-api:forge-${GITHUB_SHA}" \
             "engram-web:forge-${GITHUB_SHA}" \
             --format '{{.RepoTags}}'
+
+      - name: Publish images to Forgejo Registry
+        if: github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+
+          REGISTRY="git.hindley.tech/jxyden34"
+          TAG="forge-${GITHUB_SHA}"
+
+          test -n "$REGISTRY_TOKEN"
+
+          trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
+
+          echo "Logging into Forgejo Registry"
+
+          printf '%s' "$REGISTRY_TOKEN" |
+            docker login git.hindley.tech \
+              --username jxyden34 \
+              --password-stdin
+
+          echo "Tagging API image"
+
+          docker tag \
+            "engram-api:$TAG" \
+            "$REGISTRY/engram-api:$TAG"
+
+          echo "Tagging Web image"
+
+          docker tag \
+            "engram-web:$TAG" \
+            "$REGISTRY/engram-web:$TAG"
+
+          echo "Publishing API image"
+
+          docker push "$REGISTRY/engram-api:$TAG"
+
+          echo "Publishing Web image"
+
+          docker push "$REGISTRY/engram-web:$TAG"
+
+          echo "Both images published successfully"
+          echo "API: $REGISTRY/engram-api:$TAG"
+          echo "Web: $REGISTRY/engram-web:$TAG"
