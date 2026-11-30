@@ -6,17 +6,6 @@ import Modal from "@/components/Modal";
 import ActionGroup from "@/components/ActionGroup";
 import { api, dateText } from "@/lib/api";
 
-type TimeCapsule = {
-  id: string;
-  title: string;
-  excerpt: string;
-  created_at: string;
-  memory_type: string;
-  importance: number;
-  tags: string[];
-  is_throwback: boolean;
-};
-
 export default function MemoriesPage() {
   const [items, setItems] = useState<any[]>([]);
   const [results, setResults] = useState<any[] | null>(null);
@@ -26,25 +15,6 @@ export default function MemoriesPage() {
   const [archived, setArchived] = useState(false);
   const [searching, setSearching] = useState(false);
   const [entities, setEntities] = useState<{id:string;name:string}[] | null>(null);
-  const [capsule, setCapsule] = useState<TimeCapsule | null>(null);
-  const [capsuleRequested, setCapsuleRequested] = useState(false);
-  const [capsuleLoading, setCapsuleLoading] = useState(false);
-  const [capsuleError, setCapsuleError] = useState("");
-
-  async function revealCapsule() {
-    setCapsuleError("");
-    setCapsuleLoading(true);
-    setCapsuleRequested(true);
-    try {
-      const avoid = capsule?.id ? `?exclude_id=${encodeURIComponent(capsule.id)}` : "";
-      const memory = await api<TimeCapsule | null>(`/api/v1/memories/time-capsule${avoid}`);
-      setCapsule(memory);
-    } catch (e: unknown) {
-      setCapsuleError(e instanceof Error ? e.message : "Could not open your time capsule.");
-    } finally {
-      setCapsuleLoading(false);
-    }
-  }
 
   function load() {
     api<any[]>(`/api/v1/memories?limit=100&include_historical=${historical}&include_archived=${archived}`).then(setItems).catch((e) => setError(e.message));
@@ -110,39 +80,6 @@ export default function MemoriesPage() {
         </form>
         <div className="toolbarActions"><ActionGroup label="Memory visibility"><button className="ghostButton" aria-pressed={archived} onClick={() => setArchived(!archived)}>Archived</button><button className="ghostButton" aria-pressed={historical} onClick={() => setHistorical(!historical)}>History</button></ActionGroup><button className="button primary" onClick={() => setShowAdd(true)}>+ New memory</button></div>
       </div>
-      <section className="panel" aria-labelledby="time-capsule-heading">
-        <div className="panelHead">
-          <div>
-            <h2 id="time-capsule-heading">Memory Time Capsule</h2>
-            <p className="meta">Rediscover an older memory from this project. Nothing is changed or shared.</p>
-          </div>
-          <button className="button" type="button" onClick={() => void revealCapsule()} disabled={capsuleLoading}>
-            {capsuleLoading ? "Opening…" : capsule ? "Another memory" : "Resurface a memory"}
-          </button>
-        </div>
-        {capsuleError && <div className="errorBox" role="alert">{capsuleError}</div>}
-        {capsule && (
-          <article aria-live="polite" style={{padding: "8px 0"}}>
-            <span className="badge">{capsule.is_throwback ? "From the past" : "Recent memory"}</span>
-            <h3 style={{margin: "12px 0 8px"}}>
-              <Link href={`/memories/${capsule.id}`}>{capsule.title}</Link>
-            </h3>
-            <p style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>
-              {capsule.excerpt}{capsule.excerpt.length === 480 ? "…" : ""}
-            </p>
-            <div className="row" style={{flexWrap: "wrap", gap: 10, alignItems: "center"}}>
-              <span className="meta">Saved {dateText(capsule.created_at)}</span>
-              <span className="badge">{capsule.memory_type}</span>
-              {capsule.tags.slice(0, 4).map(tag => <span className="tag" key={tag}>{tag}</span>)}
-              <Link href={`/memories/${capsule.id}`}>Open full memory</Link>
-            </div>
-          </article>
-        )}
-        {!capsule && capsuleRequested && !capsuleLoading && !capsuleError &&
-          <div className="empty">No active memories to resurface in this project yet.</div>}
-        {!capsuleRequested &&
-          <p className="meta">Select “Resurface a memory” to explore something you've saved.</p>}
-      </section>
       <details className="panel" onToggle={event => {
         if (event.currentTarget.open && entities === null) {
           api<{id:string;name:string}[]>("/api/v1/knowledge/entities?limit=250")
