@@ -275,7 +275,7 @@ This milestone adds project-scoped photo sources, JPEG local OCR and offline nat
 Check:
 1. `/health` and web report `3.4.0` from exact release-SHA Docker images.
 2. The private FORGE production deployment succeeded and the API container is healthy; do not infer this from GitHub dispatch alone.
-3. A small PNG/JPEG upload completes, is listed as a `photo` source, remains downloadable, and recognised text appears for review without creating an accepted memory automatically.
+3. A small PNG/JPEG upload completes, is listed as a `photo` source, can be previewed with `document:read`, remains downloadable, and recognised text appears for review without creating an accepted memory automatically.
 4. Spoofed image files, huge JPEG dimensions and unsupported extensions are rejected; the existing maximum upload size remains enforced.
 5. Mobile Timeline falls back to labelled local snapshots on network failure and removes only current-project snapshots when cleared.
 
