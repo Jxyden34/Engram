@@ -706,7 +706,13 @@ Notify on:
 - stale credential documentation
 - unresolved candidate memories
 
-## v3.3 — Mobile Companion Expansion
+## v3.3 — Mobile Companion Expansion 🟢
+
+**v3.3.0 source increment:** Native, project-scoped Timeline browsing, event-type and text filters, event dates and linked-entity context, and source-memory drill-down. The event list is intentionally read-only, relies on the existing authenticated server API, and has CI regression tests. No new migration or native module is required. The v3.3.0 source release does **not** count as a signed, qualified iOS/Android binary.
+
+Already present in the mobile preview: secure local offline favourites (up to 10 per project), quick capture and device Inbox, reviewed voice transcripts, text/URL share-sheet capture, project search, Agent approvals and notifications. These remain subject to device qualification.
+
+Remaining v3.3 milestones: photo capture and provenance, native signed builds, offline-device qualification, and live-device tests for voice, share-sheet, project isolation and notification review. Timeline events are not stored offline yet.
 
 Potential capabilities:
 

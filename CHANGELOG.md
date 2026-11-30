@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.3.0 — 2026-11-30
+
+- Begin **Mobile Companion Expansion** from the v3.3 roadmap with a native, project-scoped **Timeline** in the Library section.
+- Browse and search up to 200 project events, filter by event type, inspect their dates and related entities, and open a source memory with an authenticated project-scoped request.
+- Keep timeline read-only in this increment. Existing secure offline favourites, device Inbox, quick capture, voice-transcript review, share-sheet text capture, search, approvals and notifications remain available.
+- Add timeline filter/date regression tests and CI coverage; bump Android versionCode to 15 and iOS buildNumber to 12 for a future native build.
+- Synchronize FastAPI, MCP, web, mobile and DR monitor release metadata. No database migration or server data change.
+- Native signing and physical-device qualification are still pending; publishing source/installer assets does not imply a signed mobile app release.
+
+
 ## 3.2.3 — 2026-11-30
 
 - Add a one-click **Copy version** action to the Health & about page, using the live API version when available and the web version otherwise.

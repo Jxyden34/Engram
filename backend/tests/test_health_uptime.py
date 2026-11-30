@@ -8,7 +8,7 @@ def test_health_includes_release_and_process_uptime():
     second = health()
     assert first["status"] == "ok"
     assert first["service"] == "engram"
-    assert first["version"] == "3.2.3"
+    assert first["version"] == "3.3.0"
     assert isinstance(first["uptime_seconds"], int)
     assert first["uptime_seconds"] >= 0
     assert second["uptime_seconds"] >= first["uptime_seconds"]

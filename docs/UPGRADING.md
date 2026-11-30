@@ -256,3 +256,13 @@ new tables present. Keep the previous image tags and Compose files for rollback.
 ## v3.2.3
 
 Small read-only UI release: the Health & about installation panel now has a **Copy version** button. The button copies the running server version when available, otherwise the web version. No database migration is required. Check that the API reports `3.2.3`, the web displays `v3.2.3`, and the FORGE deployment controller completed a healthy update to Blackwall.
+
+## v3.3.0
+
+This release adds a read-only native Timeline screen and synchronizes component metadata. No database migration is required. The timeline uses existing project-scoped `GET /api/v1/timeline/events` and source memory APIs.
+
+Confirm that:
+- `/health` reports `3.3.0`.
+- The web interface reports `3.3.0`.
+- Both API and web images resolve to the exact published v3.3.0 commit, and FORGE's Blackwall deployment job completed successfully.
+- Mobile CI passes the new timeline filter tests. A native application is not considered signed or device-qualified until that separate check is complete.
