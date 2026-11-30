@@ -266,3 +266,17 @@ Confirm that:
 - The web interface reports `3.3.0`.
 - Both API and web images resolve to the exact published v3.3.0 commit, and FORGE's Blackwall deployment job completed successfully.
 - Mobile CI passes the new timeline filter tests. A native application is not considered signed or device-qualified until that separate check is complete.
+
+
+## v3.4.0
+
+This milestone adds project-scoped photo sources, JPEG local OCR and offline native Timeline copies. No database migration or external image-AI provider is required. The FastAPI image upload endpoint is `POST /api/v1/documents/photos` with a `document:write` credential, multipart `file` field, and PNG/JPEG content. The existing background document worker performs local Tesseract OCR and queues recognisable text for project-scoped human review.
+
+Check:
+1. `/health` and web report `3.4.0` from exact release-SHA Docker images.
+2. The private FORGE production deployment succeeded and the API container is healthy; do not infer this from GitHub dispatch alone.
+3. A small PNG/JPEG upload completes, is listed as a `photo` source, remains downloadable, and recognised text appears for review without creating an accepted memory automatically.
+4. Spoofed image files, huge JPEG dimensions and unsupported extensions are rejected; the existing maximum upload size remains enforced.
+5. Mobile Timeline falls back to labelled local snapshots on network failure and removes only current-project snapshots when cleared.
+
+Mobile app signing and native/device qualification remain separate. Audio/video and scanned PDF OCR are not part of this release.
