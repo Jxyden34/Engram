@@ -1,0 +1,80 @@
+name: Automatic draft release
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: engram-auto-draft-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare versioned draft after green CI
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve current main commit and enforce successful CI
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$TRIGGER_SHA" != "$main_sha" ]; then
+            echo "CI was for an older main commit; no draft created."
+            exit 0
+          fi
+
+          # Even manual backfills must use a successful CI push on the exact main commit.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$main_sha&event=push&per_page=50" \
+            | jq -e --arg sha "$main_sha" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | length > 0' \
+            >/dev/null || {
+              echo "No successful main push CI for $main_sha; refusing release." >&2
+              exit 1
+            }
+
+          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$main_sha" --jq '.content' | base64 --decode | tr -d '\r\n')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "VERSION must contain a stable major.minor.patch version." >&2
+            exit 1
+          }
+          echo "sha=$main_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Validated main $main_sha, version v$version, and successful CI."
+
+      - name: Create draft only if version has not been tagged
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ steps.version.outputs.sha }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Never rewrite an existing release or move an existing tag.
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$RELEASE_TAG already has a release; skipping."
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Tag $RELEASE_TAG already exists without a release. Manual review required." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$RELEASE_SHA" \
+            --draft --generate-notes \
+            --title "Engram $RELEASE_TAG"
+          echo "Created draft $RELEASE_TAG for $RELEASE_SHA."
+          echo "Publishing remains a deliberate production approval step."
