@@ -2,7 +2,7 @@
 
 ## 3.4.0 — 2026-11-30
 
-- Launch a **roadmap-backed Multimodal Memory increment**: photo and screenshot uploads from the Documents page, with camera-capable mobile-browser file picker, project-scoped provenance, validated PNG/JPEG limits and local English OCR.
+- Launch a **roadmap-backed Multimodal Memory increment**: photo and screenshot uploads from the Documents page, with camera-capable mobile-browser file picker, project-scoped provenance, validated PNG/JPEG limits, authenticated no-cache image previews and local English OCR.
 - Preserve each photo as a separate source document and queue recognised text for human review in the existing candidate Memory Inbox; do not silently accept it as a memory.
 - Add a bounded offline mobile Timeline snapshot (up to 20 events per server/account/project), stale-cache labelling and explicit clearing of device copies.
 - Add image preflight, upload security and offline-timeline isolation regression tests, plus an audited missing-features matrix at `docs/ROADMAP-AUDIT.md`.
