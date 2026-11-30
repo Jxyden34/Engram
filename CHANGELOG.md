@@ -2,17 +2,17 @@
 
 ## 3.2.2 — 2026-11-30
 
-- Add read-only `uptime_seconds` to the API `/health` response to help verify running releases and container restarts.
-- Retain existing health response fields and synchronise the release version across API, MCP, web, mobile and operations metadata.
-- No database migrations or application storage changes. This release is intended to validate the revised FORGE image-readiness and Blackwall deployment pipeline.
+- Add read-only `uptime_seconds` to `/health` for operational restart checks.
+- Synchronize API, MCP, web, mobile and operations version metadata.
+- No database migration; validate the revised FORGE release readiness gate and Blackwall deployment.
 
 
-## 3.2.2 — 2026-11-30
+## 3.2.1 — 2026-11-30
 
 - Add **Memory Time Capsule** to the existing Memories page: resurface a random older memory, view a brief excerpt, and open the complete record.
 - Keep resurfacing read-only and scoped to the selected project; exclude deleted, archived and expired historical memories, and prefer entries created at least 30 days ago.
 - Add API permission, selection, fallback, empty-state and non-mutating regression tests.
-- Synchronize FastAPI health/OpenAPI, MCP, DR monitor, web, mobile preview source and native installer version metadata to v3.2.2.
+- Synchronize FastAPI health/OpenAPI, MCP, DR monitor, web, mobile preview source and native installer version metadata to v3.2.1.
 - Retain the native mobile `alpha1` channel and compatible runtime; native binary distribution still requires device qualification.
 - No database migration is required for this patch release.
 
