@@ -82,3 +82,22 @@ jobs:
           docker push "$REGISTRY/engram-web:$TAG"
 
           echo "Published both Engram images for GitHub commit $BUILD_SHA"
+
+      - name: Optional Telegram build outcome
+        if: always()
+        continue-on-error: true
+        env:
+          ENGRAM_TELEGRAM_BOT_TOKEN: ${{ secrets.ENGRAM_TELEGRAM_BOT_TOKEN }}
+          ENGRAM_TELEGRAM_CHAT_ID: ${{ secrets.ENGRAM_TELEGRAM_CHAT_ID }}
+          ENGRAM_RUN_KIND: Docker image build
+          ENGRAM_RUN_STATUS: ${{ job.status }}
+          ENGRAM_RELEASE: ${{ env.BUILD_SHA }}
+          ENGRAM_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$ENGRAM_TELEGRAM_BOT_TOKEN" ] || [ -z "$ENGRAM_TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram disabled: configure two FORGE Actions secrets"
+            exit 0
+          fi
+          test -f ops/notify-telegram.sh || { echo "Notification script missing"; exit 1; }
+          apk add --no-cache curl
+          sh ops/notify-telegram.sh
