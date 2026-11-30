@@ -1,0 +1,38 @@
+# Optional operator rules for the existing Engram Prometheus exporter.
+# Tune thresholds after observing real production traffic; do not assume 4xx equals 5xx.
+groups:
+  - name: engram-operations
+    rules:
+      - alert: EngramHighApiLatency
+        expr: |
+          (engram_project_operation_p95_upper_seconds_24h{job="engram",operation="api"} > 2)
+          and on(job,instance) (engram_project_operation_samples_24h{job="engram",operation="api"} >= 100)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Engram API latency exceeds the provisional threshold
+          description: Approximate 24-hour P95 upper bound is over 2 seconds with at least 100 samples. Investigate current latency before paging.
+
+      - alert: EngramHighApiErrorRatio
+        expr: |
+          (
+            engram_project_operation_errors_24h{job="engram",operation="api"}
+            / clamp_min(engram_project_operation_samples_24h{job="engram",operation="api"}, 1)
+          ) > 0.05
+          and on(job,instance) (engram_project_operation_samples_24h{job="engram",operation="api"} >= 100)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Engram elevated combined HTTP error ratio
+          description: Includes HTTP 4xx and 5xx, not just server errors. Check app logs and client behavior.
+
+      - alert: EngramDocumentFailures
+        expr: engram_project_failed_documents{job="engram"} > 10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than ten Engram source documents are failed
+          description: Review recent ingestion and worker/queue health. Threshold is provisional.

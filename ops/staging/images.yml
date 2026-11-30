@@ -1,0 +1,19 @@
+# Use only on a completely isolated staging VM with a staging-only .env.
+# Run with the repository's docker-compose.yml and ENGRAM_RELEASE_SHA set.
+# Do not pass production secrets or reuse production volumes.
+services:
+  api:
+    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    pull_policy: always
+
+  worker:
+    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    pull_policy: always
+
+  connector-scheduler:
+    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    pull_policy: always
+
+  web:
+    image: git.hindley.tech/jxyden34/engram-web:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    pull_policy: always

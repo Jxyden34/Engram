@@ -20,10 +20,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql rclone jq shellcheck
       - name: Check DR scripts
         run: |
-          shellcheck ops/dr-monitor/monitor.sh ops/db-backup/backup.sh ops/object-backup/backup.sh
+          shellcheck ops/dr-monitor/monitor.sh ops/db-backup/backup.sh ops/object-backup/backup.sh ops/notify-telegram.sh ops/staging/smoke.sh
           sh scripts/check-repo-secrets.sh
       - name: Test DR monitor with isolated PostgreSQL and local replication
         run: python3 scripts/test-dr-monitor.py
+      - name: Test local deployment snapshot safety
+        run: python3 -m unittest discover -s scripts -p 'test_deployment_snapshot.py'
 
   backend:
     runs-on: ubuntu-latest
