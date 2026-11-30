@@ -142,11 +142,31 @@ jobs:
         if: always()
         env:
           STAGING_STATUS_TOKEN: ${{ secrets.ENGRAM_STAGING_STATUS_TOKEN }}
+          FORGEJO_PRIVATE_URL: ${{ vars.ENGRAM_FORGEJO_PRIVATE_URL }}
           STAGING_OUTCOME: ${{ steps.stage_deploy.outcome }}
           STAGING_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -eu
           test -n "$STAGING_STATUS_TOKEN" || { echo "Missing staging status token"; exit 1; }
+          echo "$FORGEJO_PRIVATE_URL" | grep -Eq '^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000          state=failure
+          description="Staging deployment or smoke checks failed"
+          if [ "$STAGING_OUTCOME" = success ]; then
+            state=success
+            description="Exact SHA deployed and staging smoke tests passed"
+          fi
+          jq -nc --arg state "$state" --arg description "$description" \
+            --arg url "$STAGING_RUN_URL" \
+            '{state:$state,context:"engram/staging",description:$description,target_url:$url}' \
+            > /tmp/staging-status.json
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 5 --max-time 30 -X POST \
+            -H "Authorization: token $STAGING_STATUS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/staging-status.json \
+            "$FORGEJO_PRIVATE_URL/api/v1/repos/jxyden34/Engram-git-mirror/statuses/$BUILD_SHA" \
+            >/dev/null
+          echo "Recorded Forgejo staging status: $state for $BUILD_SHA"
+ || { echo "Set ENGRAM_FORGEJO_PRIVATE_URL to private Forgejo Tailscale API"; exit 1; }
           state=failure
           description="Staging deployment or smoke checks failed"
           if [ "$STAGING_OUTCOME" = success ]; then
