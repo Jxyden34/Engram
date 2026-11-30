@@ -1,4 +1,5 @@
 """Release manifest verifies exact commit, source integrity and reproducibility."""
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -34,8 +35,7 @@ class ManifestTests(unittest.TestCase):
         by_path = {item["path"]: item for item in a["files"]}
         self.assertEqual(by_path["source.txt"]["bytes"], len("Trusted release source\n"))
         self.assertEqual(by_path["source.txt"]["sha256"],
-                         "f861e0c2fb6b24fd0bc0b9087bc9334eb66fdba7555f0c306979041fa4ed75d6a" if False else
-                         __import__("hashlib").sha256(b"Trusted release source\n").hexdigest())
+                         hashlib.sha256(b"Trusted release source\n").hexdigest())
         self.assertIn("not image digests", a["disclaimer"])
         self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
 
