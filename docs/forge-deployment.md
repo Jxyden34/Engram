@@ -22,6 +22,24 @@ GitHub-hosted runners were getting a Cloudflare Bot Fight Mode browser challenge
 7. The GitHub release job no longer checks public Forgejo container-registry manifests from a GitHub-hosted runner, because that public hostname is Cloudflare-challenged. Instead it checks private Forgejo API access and dispatches the private `forge-gitops` job. The Blackwall controller's `check` operation verifies both images **before** stopping any containers. A missing image safely fails the deployment request.
 
 The hop from GitHub to the Forgejo VM is encrypted by Tailscale; inside the VM the Forgejo API is reachable at `http://100.x.y.z:3000`. The API continues to require a Forgejo token. GitHub Actions' temporary tailnet node leaves when each job ends. A dispatch is still not proof of a successful Blackwall deployment.
+## Optional staging promotion gate
+
+See [Staging deployment](STAGING.md) for the separate VM, safe credentials,
+host-restricted SSH deploy, smoke testing and the dedicated status evidence.
+When enabled, the FORGE image-build workflow starts a new staging job after
+both images have been published. The staging VM confirms the exact SHA and
+application readiness, then FORGE publishes `engram/staging` success/failure
+to its mirror repository.
+
+**Neither feature turns on automatically.** The Forgejo mirror variable
+`ENGRAM_STAGING_ENABLED=true` enables post-build staging; the GitHub Actions
+repository variable `ENGRAM_REQUIRE_STAGING=true` enables the production
+release gate, which additionally requires a scoped `FORGEJO_STAGING_READ_TOKEN`
+in the GitHub `production` environment. Configure and test staging first,
+then enable the production gate. A missing/failed staging status blocks the
+production dispatch when the gate is enabled. Do not treat a status on an old
+SHA as proof of a currently healthy running environment.
+
 ## Events
 
 - **Push to main**: the existing GitHub `CI` workflow runs. Only a successful **push** run triggers the bridge. The bridge waits until `Engram-git-mirror` has the same commit, then dispatches `engram-docker.yml` with the full 40-character SHA.

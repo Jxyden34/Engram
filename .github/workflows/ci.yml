@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install DR test tools
-        run: sudo apt-get update && sudo apt-get install -y postgresql rclone jq shellcheck
+        run: sudo apt-get update && sudo apt-get install -y postgresql rclone jq shellcheck python3-yaml
       - name: Check DR scripts
         run: |
           shellcheck ops/dr-monitor/monitor.sh ops/db-backup/backup.sh ops/object-backup/backup.sh ops/notify-telegram.sh ops/staging/smoke.sh
@@ -26,6 +26,32 @@ jobs:
         run: python3 scripts/test-dr-monitor.py
       - name: Test local deployment snapshot safety
         run: python3 -m unittest discover -s scripts -p 'test_deployment_snapshot.py'
+      - name: Validate isolated staging scripts and Compose
+        run: |
+          set -euo pipefail
+          shellcheck ops/staging/bootstrap.sh ops/staging/deploy.sh ops/staging/ssh-gateway.sh ops/staging/cleanup.sh
+          python3 scripts/check_staging_workflow.py
+          bash -n ops/staging/deploy.sh
+          sh -n ops/staging/bootstrap.sh ops/staging/ssh-gateway.sh ops/staging/smoke.sh
+          cp .env.example .env
+          trap 'rm -f .env' EXIT
+          export ENGRAM_RELEASE_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          unset COMPOSE_PROFILES
+          docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml config --quiet
+          docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml config --services > /tmp/engram-stage-services
+          for service in api web worker db redis minio gateway; do
+            grep -Fxq "$service" /tmp/engram-stage-services
+          done
+          for forbidden in connector-scheduler db-backup object-backup dr-monitor; do
+            if grep -Fxq "$forbidden" /tmp/engram-stage-services; then
+              echo "Unsafe background service enabled in staging: $forbidden" >&2
+              exit 1
+            fi
+          done
+          if ENGRAM_RELEASE_SHA=invalid sh ops/staging/smoke.sh >/dev/null 2>&1; then
+            echo "Unsafe staging smoke script accepted an invalid SHA" >&2
+            exit 1
+          fi
 
   backend:
     runs-on: ubuntu-latest

@@ -1,19 +1,40 @@
-# Use only on a completely isolated staging VM with a staging-only .env.
-# Run with the repository's docker-compose.yml and ENGRAM_RELEASE_SHA set.
-# Do not pass production secrets or reuse production volumes.
+# Staging VM ONLY. Do not combine with production volumes or credentials.
+# Compose project must be engram-staging; the controller enforces this.
 services:
   api:
     image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
     pull_policy: always
-
-  worker:
-    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
-    pull_policy: always
-
-  connector-scheduler:
-    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
-    pull_policy: always
+    mem_limit: 2g
 
   web:
     image: git.hindley.tech/jxyden34/engram-web:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
     pull_policy: always
+    mem_limit: 1g
+
+  worker:
+    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    pull_policy: always
+    mem_limit: 1g
+
+  # A copied user credential could cause unintended ingestion/sync.
+  # This profile is never enabled by automated staging deployments.
+  connector-scheduler:
+    image: git.hindley.tech/jxyden34/engram-api:forge-${ENGRAM_RELEASE_SHA:?Set validated SHA}
+    profiles: ["staging-external-unsafe"]
+
+  # Staging uses synthetic data, not production backups or DR replication.
+  db-backup:
+    profiles: ["staging-optional-backups"]
+  object-backup:
+    profiles: ["staging-optional-backups"]
+  dr-monitor:
+    profiles: ["staging-optional-backups"]
+
+  db:
+    mem_limit: 2g
+  redis:
+    mem_limit: 512m
+  minio:
+    mem_limit: 1g
+  ollama:
+    mem_limit: 2g

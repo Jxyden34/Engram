@@ -143,6 +143,36 @@ jobs:
               exit 1
             }
 
+      - name: Require successfully smoke-tested staging SHA (opt in)
+        if: ${{ vars.ENGRAM_REQUIRE_STAGING == 'true' }}
+        env:
+          FORGEJO_STAGING_READ_TOKEN: ${{ secrets.FORGEJO_STAGING_READ_TOKEN }}
+          FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$FORGEJO_STAGING_READ_TOKEN" || {
+            echo "Staging gate enabled without FORGEJO_STAGING_READ_TOKEN" >&2
+            exit 1
+          }
+          [[ "$FORGEJO_BASE" =~ ^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000$ ]] || exit 1
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 5 --max-time 20 \
+            -H "Authorization: token $FORGEJO_STAGING_READ_TOKEN" \
+            -H "Accept: application/json" \
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/statuses/$RELEASE_SHA?sort=recentupdate&limit=100" \
+            > /tmp/staging-statuses.json
+          jq -e '
+            [ .[] | select(.context == "engram/staging") ] |
+            sort_by(.created_at, .id) |
+            last |
+            (.status // .state) == "success"
+          ' /tmp/staging-statuses.json || {
+            echo "No successful verified staging status for this exact release SHA. Production was NOT dispatched." >&2
+            exit 1
+          }
+          echo "Release $RELEASE_SHA has a passing staging-deployment status."
+
       - name: Verify private Forgejo API access
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}

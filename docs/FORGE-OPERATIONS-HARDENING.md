@@ -100,35 +100,23 @@ Docker image CVE scans, SBOMs and image attestations are not yet implemented.
 Do not add mutable third-party scanner action tags without a supplier and
 pin review, especially given the March 2026 Trivy supply-chain incident.
 
-## 5. Isolated staging candidate, manual setup only
+## 5. Isolated staging: opt-in post-build deployment
 
-`ops/staging/images.yml` maps API/web/worker/scheduler to exact FORGE SHA
-images; `ops/staging/smoke.sh` checks local API and web readiness. **No
-automatic staging deployment has been wired yet.**
+The implementation in [`docs/STAGING.md`](STAGING.md) now includes a
+dedicated VM bootstrap, disabled external scheduler/backup profiles, a
+restricted forced-command deploy identity, image-SHA smoke tests, and an
+optional Forgejo `engram/staging` commit status. A GitHub Release can be gated
+on a successful staging status **only after the operator enables the gate**.
 
-Recommended: a separate low-privilege VM, with separate network/volumes,
-its own `.env`, database credentials and empty staging-only datasets.
-Never copy production secrets, volumes or backups into staging. Leave
-external mail, Telegram, connectors and schedules unconfigured until their
-side effects are safely disabled.
+A separate VM and independent empty DB/Redis/MinIO volumes are mandatory.
+Neither the Calisto staging job nor the production release gate is enabled
+just by merging these files.
 
-Example *on that dedicated staging VM* after installing Docker Compose,
-cloning Engram and creating a fresh staging-only `.env`:
-
-```sh
-export ENGRAM_RELEASE_SHA=7b987178466d65559522d1901ccdeb05cf730543
-docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml config --quiet
-# Login to FORGE registry using a separate read-only staging credential.
-docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml build minio-init db-backup object-backup dr-monitor
-docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml up -d --no-build
-sh ops/staging/smoke.sh
-```
-
-This is a staging *recipe*, not production-tested provisioning. It may
-require registry networking and resource adjustments. Do not run this
-against production volumes or the live Blackwall Compose project. The next
-phase is restricted automatic FORGE deploy-to-staging + smoke check and
-an evidence gate before GitHub Release promotion.
+**Never run staging bootstrap on Blackwall production.** Forgejo Actions
+secrets, pinned SSH known_hosts, a stage-only registry reader and a staging VM
+must be configured and exercised before the acceptance checklist in
+`docs/STAGING.md` is satisfied. The operator must test both success and
+failure before enabling the production gate.
 
 ## 6. Local deployment dashboard snapshot
 
