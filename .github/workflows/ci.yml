@@ -243,6 +243,8 @@ jobs:
         run: pnpm test:offline
       - name: Check project-scoped mobile timeline filtering
         run: pnpm test:timeline
+      - name: Check offline mobile timeline isolation and retention
+        run: pnpm test:timeline-cache
       - name: Check memory history and connection helpers
         run: pnpm test:memory-tools
       - name: Check reviewed voice capture

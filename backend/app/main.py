@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from io import BytesIO
+from pathlib import PurePosixPath
 from uuid import UUID
 from time import perf_counter, monotonic
 from starlette.concurrency import run_in_threadpool
@@ -42,7 +43,7 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
-from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload
+from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
 from app.request_limits import RequestLimitMiddleware
@@ -129,7 +130,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Engram API",
-    version="3.3.0",
+    version="3.4.0",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
@@ -272,7 +273,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "engram", "version": "3.3.0", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
+    return {"status": "ok", "service": "engram", "version": "3.4.0", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
 
 
 @app.get('/api/v1/observability')
@@ -834,6 +835,16 @@ async def documents_upload(request: Request, file: UploadFile = File(...)):
     return row
 
 
+@app.post("/api/v1/documents/photos", status_code=202)
+async def documents_photo_upload(request: Request, file: UploadFile = File(...)):
+    """Authenticated, project-scoped, locally processed photo ingestion."""
+    p = require(request, "document:write")
+    row = await upload_photo(file, p.actor, p.user_id)
+    log(p.actor, "document.photo_uploaded", "document", str(row["id"]), request,
+        new_data={"filename": row["filename"], "source_type": row["source_type"]})
+    return row
+
+
 @app.post("/api/v1/documents/bulk", status_code=202)
 async def documents_bulk_upload(
     request: Request,
@@ -849,6 +860,39 @@ async def documents_bulk_upload(
         new_data=result["summary"],
     )
     return result
+
+
+@app.get("/api/v1/documents/{document_id}/preview")
+def document_image_preview(document_id: str, request: Request):
+    """Inline view of image source bytes, subject to existing document permission."""
+    require(request, "document:read")
+    doc = get_document(document_id)
+    suffix = PurePosixPath(doc["filename"]).suffix.lower()
+    mime = (doc.get("content_type") or "").lower()
+    if (suffix == ".png" and mime == "image/png"):
+        media_type = mime
+    elif (suffix in {".jpg", ".jpeg"} and mime == "image/jpeg"):
+        media_type = mime
+    else:
+        raise HTTPException(status_code=415, detail="Only PNG/JPEG sources support image preview")
+    obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
+
+    def stream():
+        try:
+            for chunk in obj.stream(1024 * 1024):
+                yield chunk
+        finally:
+            obj.close()
+            obj.release_conn()
+
+    return StreamingResponse(
+        stream(), media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @app.get("/api/v1/documents/{document_id}/download")
