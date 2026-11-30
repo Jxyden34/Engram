@@ -182,7 +182,7 @@ export default function DocumentsPage() {
     setError("");
     setPhotoMessage("");
     try {
-      await api("/api/v1/documents", { method: "POST", body: fd });
+      await api("/api/v1/documents/photos", { method: "POST", body: fd });
       setPhotoMessage("Photo saved as a project source. OCR runs in the background; check the document status and review any recognised text before saving it as a memory.");
       form.reset();
       load();
