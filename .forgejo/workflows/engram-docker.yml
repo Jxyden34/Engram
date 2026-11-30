@@ -19,7 +19,7 @@ jobs:
     container:
       image: docker:29-cli
     env:
-      BUILD_SHA: ${{ inputs.release_sha || forgejo.sha }}
+      BUILD_SHA: ${{ inputs.release_sha || github.sha }}
 
     steps:
       - name: Install Git
@@ -59,7 +59,7 @@ jobs:
             --format '{{.RepoTags}}'
 
       - name: Publish images to Forgejo Registry
-        if: forgejo.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         env:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
