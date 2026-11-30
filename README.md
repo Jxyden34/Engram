@@ -101,6 +101,7 @@ bounded polling. [Configure Google Calendar](docs/GOOGLE-CALENDAR.md).
 
 - PostgreSQL + pgvector memory store
 - Hybrid semantic + full-text retrieval
+- Memory Time Capsule on the Memories page, resurfacing a random older project memory without modifying it
 - Query planning, graph-aware ranking and source-labelled context previews
 - Human-reviewed contradiction resolution that preserves historical facts
 - Local Ollama embeddings and local Qwen extraction
