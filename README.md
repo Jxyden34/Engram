@@ -156,6 +156,157 @@ bounded polling. [Configure Google Calendar](docs/GOOGLE-CALENDAR.md).
 `backend` is an internal Docker network. Ollama also joins a dedicated `egress`
 network so models can be pulled without exposing Ollama publicly.
 
+## CI/CD: builds, releases and deployment
+
+Engram has a working **GitHub → Tailscale → Forgejo (FORGE) → Calisto →
+Blackwall** delivery pipeline. GitHub is the source of truth for application
+code and tests; Forgejo runs the self-hosted container build and private GitOps
+deployment. **A merge builds images but does not automatically deploy
+production.** Publishing a non-prerelease GitHub Release is the explicit
+production deployment approval.
+
+```text
+Pull request / push to GitHub main
+  |
+  +--> GitHub Actions: CI (tests, checks, CodeQL)
+  |       |
+  |       +--> successful main push
+  |               |
+  |               v
+  |       GitHub FORGE bridge (ephemeral Tailscale node)
+  |               |
+  |               v
+  |       Forgejo private API --> Engram-git-mirror
+  |                               |
+  |                               v
+  |                    Calisto: FORGE Actions runner
+  |                               |
+  |                               v
+  |                    Build API + web Docker images
+  |                               |
+  |                               v
+  |                    Forgejo OCI container registry
+  |
+  +--> Publish a normal GitHub Release for a CI-tested main commit
+                  |
+                  v
+       GitHub FORGE bridge (Tailscale)
+                  |
+                  v
+       Private forge-gitops deploy workflow
+                  |
+                  v
+       Restricted deployment SSH --> Blackwall
+                  |
+                  v
+       Verify images --> Docker Compose release switch
+                  |
+                  v
+       API / web health checks + recorded rollback target
+```
+
+### Components and repositories
+
+| Role | Location | Purpose |
+| --- | --- | --- |
+| Main source repository | [GitHub: Jxyden34/Engram](https://github.com/Jxyden34/Engram) | Pull requests, CI, releases and source history |
+| GitHub CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Backend, web, mobile, DR and Docker validation |
+| GitHub-to-FORGE bridge | [`.github/workflows/forge-bridge.yml`](.github/workflows/forge-bridge.yml) | Dispatches exact CI-tested commit SHAs to private FORGE |
+| Forgejo pull mirror | `jxyden34/Engram-git-mirror` on `git.hindley.tech` | Mirrors source and hosts the image-build workflow |
+| Forgejo image build | [`.forgejo/workflows/engram-docker.yml`](.forgejo/workflows/engram-docker.yml) | Runs on the **Calisto** runner, builds and publishes OCI images |
+| Private GitOps repository | `jxyden34/forge-gitops` on Forgejo | Contains the restricted production-deploy workflow |
+| Production host | **Blackwall** | Runs Engram with Docker Compose and local gateway health checks |
+
+The immutable release tag convention is `forge-<40-character Git commit SHA>`.
+The build publishes these images to the Forgejo registry:
+
+```text
+git.hindley.tech/jxyden34/engram-api:forge-<SHA>
+git.hindley.tech/jxyden34/engram-web:forge-<SHA>
+```
+
+The API image also runs the background worker and connector scheduler. The
+production deployment updates those four containers together to the approved SHA.
+
+### What triggers a build or deployment?
+
+| Action | Result |
+| --- | --- |
+| Open or update a pull request | GitHub CI/tests; **no production deployment** |
+| Push or merge to `main` with successful CI | GitHub bridge requests a Forgejo Docker image build on Calisto |
+| Create a GitHub Release draft | No production deployment |
+| Publish a prerelease | No production deployment |
+| **Publish a normal GitHub Release** | Checks the release's commit is on `main` and has successful push CI, then asks private `forge-gitops` to deploy that exact SHA |
+| Run private FORGE GitOps manually | Deploy a reviewed, explicitly pinned SHA |
+| Request the same SHA already running | Safe no-op: `Release already configured` |
+
+A GitHub Actions **dispatch success** means Forgejo accepted the request; it does
+not prove the downstream build or deployment completed. Check both the GitHub
+Actions run and the final private Forgejo Actions run.
+
+### Private connectivity and release security
+
+- GitHub-hosted runners use the official Tailscale GitHub Action with ephemeral
+  nodes tagged `tag:engram-ci` to reach the Forgejo VM's private API on
+  TCP/3000. The tag must be restricted to Forgejo, not the rest of the tailnet.
+- **Cloudflare protection stays enabled** on the public `git.hindley.tech`
+  hostname. Forgejo's API is not publicly opened on port 3000.
+- The GitHub Actions repository secrets `TS_OAUTH_CLIENT_ID`,
+  `TS_OAUTH_SECRET` and `FORGEJO_BUILD_DISPATCH_TOKEN` grant build-path access.
+  The repository variable `FORGEJO_TAILNET_URL` selects the private API URL.
+- `FORGEJO_PROD_DISPATCH_TOKEN` belongs in the GitHub **production environment**,
+  separate from the build token. Blackwall deploys are initiated by the
+  **private** Forgejo `forge-gitops` workflow using a limited SSH identity
+  and privileged, validated deployment controller.
+- Never commit deployment credentials, Telegram tokens, registry tokens,
+  SSH keys or private `.env` files. Protect `main` with required CI and
+  review GitHub production-environment approval rules.
+
+### Production checks, rollback and disaster recovery
+
+Blackwall checks both API and web image tags **before** changing production,
+then verifies the local API health endpoint and website:
+
+```sh
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS -o /dev/null -w 'Web HTTP %{http_code}\n' http://127.0.0.1:8080/
+```
+
+The restricted deployment controller supports release verification, status,
+deployment and rollback. A normal production rollout stores the previous
+container-image configuration for rollback. A real release changeover and
+manual rollback were verified on 30 November 2026; the GitHub Release trigger
+was also verified against an already-running release, resulting in a no-op.
+
+Engram additionally has encrypted PostgreSQL and MinIO object backups,
+an automated DR monitor and isolated restore testing. On 29 November 2026,
+the latest checked restore test passed for PostgreSQL, MinIO objects and
+pgvector, with zero missing object references. On 30 November 2026 the latest
+five off-site replication records reported successful encrypted PostgreSQL and
+object copies to a separate host. These checks are **not** a substitute for a
+clean-host disaster recovery drill.
+
+**Important:** The deployment controller does not automatically apply or
+reverse database migrations. Review migration compatibility, backup age and
+restore evidence before publishing each release. Container rollback does not
+reverse schema changes.
+
+See [FORGE deployment details](docs/forge-deployment.md),
+[disaster recovery](docs/DISASTER-RECOVERY.md),
+[observability](docs/OBSERVABILITY.md), and
+[upgrading](docs/UPGRADING.md).
+
+### Kubernetes status
+
+**Engram production currently deploys using Docker Compose, not Kubernetes.**
+The GitHub/Forgejo build pipeline produces OCI images that could be deployed to
+Kubernetes later, but this repository does **not** currently include a
+production-verified Kubernetes manifest set, Helm chart, Argo CD application,
+or cluster deployment workflow. Do not describe the existing Blackwall release
+pipeline as a Kubernetes deployment. Any future K3s/Kubernetes rollout will
+need isolated configuration, secrets, persistent volumes, ingress, health
+probes, migrations, rollback and recovery testing before it is called supported.
+
 ## Quick start
 
 ```bash
