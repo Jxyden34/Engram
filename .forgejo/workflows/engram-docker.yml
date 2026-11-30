@@ -101,3 +101,67 @@ jobs:
           test -f ops/notify-telegram.sh || { echo "Notification script missing"; exit 1; }
           apk add --no-cache curl
           sh ops/notify-telegram.sh
+
+  deploy-staging:
+    name: Deploy verified SHA to isolated staging
+    needs: build-images
+    if: vars.ENGRAM_STAGING_ENABLED == 'true'
+    runs-on: forge-ci
+    container:
+      image: alpine:3.22
+    env:
+      BUILD_SHA: ${{ inputs.release_sha || github.sha }}
+    steps:
+      - name: Install secure transport
+        run: apk add --no-cache openssh-client curl jq
+
+      - name: Deploy and test private staging VM
+        id: stage_deploy
+        env:
+          STAGING_KEY: ${{ secrets.ENGRAM_STAGING_SSH_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.ENGRAM_STAGING_KNOWN_HOSTS }}
+          STAGING_TARGET: ${{ vars.ENGRAM_STAGING_SSH_TARGET }}
+        run: |
+          set -eu
+          echo "$BUILD_SHA" | grep -Eq '^[a-f0-9]{40}$'
+          echo "$STAGING_TARGET" | grep -Eq '^engram-stage-deploy@[A-Za-z0-9.-]+$'
+          test -n "$STAGING_KEY"
+          test -n "$STAGING_KNOWN_HOSTS"
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$STAGING_KEY" > "$HOME/.ssh/engram_staging"
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/engram_staging" "$HOME/.ssh/known_hosts"
+          trap 'rm -f "$HOME/.ssh/engram_staging" "$HOME/.ssh/known_hosts"' EXIT
+          ssh -i "$HOME/.ssh/engram_staging" \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$STAGING_TARGET" "deploy $BUILD_SHA"
+
+      - name: Publish immutable staging outcome for release gate
+        if: always()
+        env:
+          STAGING_STATUS_TOKEN: ${{ secrets.ENGRAM_STAGING_STATUS_TOKEN }}
+          STAGING_OUTCOME: ${{ steps.stage_deploy.outcome }}
+          STAGING_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          test -n "$STAGING_STATUS_TOKEN" || { echo "Missing staging status token"; exit 1; }
+          state=failure
+          description="Staging deployment or smoke checks failed"
+          if [ "$STAGING_OUTCOME" = success ]; then
+            state=success
+            description="Exact SHA deployed and staging smoke tests passed"
+          fi
+          jq -nc --arg state "$state" --arg description "$description" \
+            --arg url "$STAGING_RUN_URL" \
+            '{state:$state,context:"engram/staging",description:$description,target_url:$url}' \
+            > /tmp/staging-status.json
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 5 --max-time 30 -X POST \
+            -H "Authorization: token $STAGING_STATUS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/staging-status.json \
+            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/statuses/$BUILD_SHA" \
+            >/dev/null
+          echo "Recorded Forgejo staging status: $state for $BUILD_SHA"
