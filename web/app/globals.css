@@ -501,3 +501,11 @@ td strong { color:#f7f8fa; }
   .topbar { flex-wrap:wrap;gap:16px; }
   .topbar > .row { flex-wrap:wrap;gap:8px; }
 }
+
+/* Timeline overlay markers: only explicitly linked project events are counted. */
+.networkNode .networkEventMarker{fill:#c9e88a;stroke:#111820;stroke-width:2;pointer-events:none}
+.networkNode .networkEventCount{fill:#0b1210;font-size:8px;font-weight:800;pointer-events:none}
+.knowledgeTimelineEvent{border-top:1px solid var(--border);padding:12px 0}
+.knowledgeTimelineEvent strong{display:block;color:var(--text);font-size:13px;margin:5px 0}
+.knowledgeTimelineEvent .meta{display:block;font-size:11px}
+.knowledgeTimelineEvent a{display:inline-block;margin-top:5px}
