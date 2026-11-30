@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius,eventsForEntity,timelineEventCounts} from './graph.ts';
+import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius,eventsForEntity,timelineEventCounts,graphClusters} from './graph.ts';
 const node=(id,type='concept',count=1)=>({id,name:id,entity_type:type,memory_count:count});
 const edge=(id,a,b,confidence=.95)=>({id,from_entity_id:a,to_entity_id:b,relation_type:'relates to',confidence});
 const graph={nodes:[node('alpha','project'),{...node('beta','server'),aliases:['homelab']},node('gamma','server'),node('isolated')],edges:[edge('a','alpha','beta'),edge('b','beta','gamma',.6),edge('broken','alpha','missing')]};
@@ -68,4 +68,18 @@ test('timeline overlay uses explicit project event links, not title substring gu
  assert.deepEqual([...timelineEventCounts(events,nodes)], [['a',2],['b',1]]);
  assert.deepEqual(eventsForEntity(events,null),[]);
  assert.deepEqual(eventsForEntity(events,nodes[0],1).map(x=>x.id),['exact']);
+});
+
+test('graph clusters include only connected project-scoped sample nodes',()=>{
+ const g={nodes:[node('one','server',4),node('two'),node('three'),node('solo')],edges:[
+  edge('e1','one','two'),edge('e2','two','three'),edge('dangling','one','external')
+ ]};
+ const clusters=graphClusters(g);
+ assert.deepEqual(clusters.map(c=>c.entityIds),[['one','three','two'],['solo']]);
+ assert.equal(clusters[0].label,'one');
+ assert.equal(clusters[0].edgeCount,2);
+ assert.deepEqual(graphClusters({nodes:[...g.nodes].reverse(),edges:[...g.edges].reverse()}),clusters);
+ const reduced=filterGraph(g,'','',.97);
+ assert.equal(graphClusters(reduced).every(c=>c.entityIds.length===1),true);
+ assert.deepEqual(graphClusters({nodes:[],edges:[]}),[]);
 });
