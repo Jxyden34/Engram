@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   request-build:
@@ -91,6 +92,22 @@ jobs:
           }
           echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
           echo "GitHub approved release commit $RELEASE_SHA"
+
+      - name: Require successful GitHub CI on release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=50" \
+            | jq -e --arg sha "$RELEASE_SHA" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | length > 0' \
+            || {
+              echo "No successful main push CI run exists for this release commit" >&2
+              exit 1
+            }
 
       - name: Wait for both release images in FORGE
         env:
