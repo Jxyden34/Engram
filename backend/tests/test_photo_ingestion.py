@@ -78,7 +78,8 @@ def test_photo_endpoints_require_authenticated_document_scopes():
         "/api/v1/documents/photos",
         files={"file": ("receipt.jpg", jpeg(), "image/jpeg")},
     )
-    assert result.status_code == 401
+    # Browser POSTs can be stopped by CSRF before reaching the auth guard.
+    assert result.status_code in {401, 403}
 
 
 def test_preview_rejects_nonimage_metadata_and_disables_browser_caching(monkeypatch):
