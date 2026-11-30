@@ -30,6 +30,8 @@ def source_manifest(root: Path, expected_sha: str, tag: str) -> dict:
     version = (root / "VERSION").read_text(encoding="utf-8").strip()
     if tag != f"v{version}":
         raise ValueError("Release tag differs from checkout VERSION")
+    if git(root, "status", "--porcelain", "--untracked-files=no").strip():
+        raise ValueError("Tracked release files differ from the immutable commit")
 
     paths = git(root, "ls-files", "-z").split(b"\x00")
     files = []
