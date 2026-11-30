@@ -28,6 +28,21 @@ for disabled in connector-scheduler db-backup object-backup dr-monitor; do
   fi
 done
 
+# Validate scheduler code can import without running its outbound polling loop.
+docker exec engram-staging-api-1 python -c \
+  'from app.connector_scheduler import main; assert callable(main)' >/dev/null || {
+  echo "Staging scheduler module failed import smoke" >&2
+  exit 1
+}
+for component in db redis minio; do
+  container="engram-staging-$component-1"
+  state="$(docker inspect --format '{{.State.Health.Status}}' "$container")" || exit 1
+  [ "$state" = healthy ] || {
+    echo "Staging dependency not healthy: $component" >&2
+    exit 1
+  }
+done
+
 health="$(curl --fail --silent --show-error --max-time 10 "$base/health")"
 printf '%s' "$health" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' || {
   echo "Staging API not healthy" >&2; exit 1;
