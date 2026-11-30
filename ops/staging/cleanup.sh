@@ -11,7 +11,8 @@ root=/srv/engram-staging/Engram
 }
 cd "$root"
 unset COMPOSE_PROFILES
-export ENGRAM_RELEASE_SHA="$(cat /var/lib/engram-staging/current-sha 2>/dev/null || printf '%040d' 0)"
+ENGRAM_RELEASE_SHA="$(cat /var/lib/engram-staging/current-sha 2>/dev/null || printf '%040d' 0)"
+export ENGRAM_RELEASE_SHA
 printf '%s' "$ENGRAM_RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$' || exit 2
 case "${1:-}" in
   --prune-old-images)
