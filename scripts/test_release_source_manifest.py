@@ -14,16 +14,16 @@ class ManifestTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.run("init", "-q")
-        self.run("config", "user.email", "ci@example.invalid")
-        self.run("config", "user.name", "Engram CI")
+        self.git_cmd("init", "-q")
+        self.git_cmd("config", "user.email", "ci@example.invalid")
+        self.git_cmd("config", "user.name", "Engram CI")
         (self.root / "VERSION").write_text("3.4.1\n")
         (self.root / "source.txt").write_text("Trusted release source\n")
-        self.run("add", "VERSION", "source.txt")
-        self.run("commit", "-qm", "test")
-        self.sha = self.run("rev-parse", "HEAD").strip()
+        self.git_cmd("add", "VERSION", "source.txt")
+        self.git_cmd("commit", "-qm", "test")
+        self.sha = self.git_cmd("rev-parse", "HEAD").strip()
 
-    def run(self, *arguments):
+    def git_cmd(self, *arguments):
         return subprocess.check_output(["git", "-C", str(self.root), *arguments], text=True)
 
     def test_manifest_is_deterministic_for_exact_release_commit(self):
@@ -55,9 +55,9 @@ class ManifestTests(unittest.TestCase):
         outside.write_text("Do not hash me")
         self.addCleanup(lambda: outside.unlink(missing_ok=True))
         (self.root / "external").symlink_to(outside)
-        self.run("add", "external")
-        self.run("commit", "-qm", "add symlink")
-        sha = self.run("rev-parse", "HEAD").strip()
+        self.git_cmd("add", "external")
+        self.git_cmd("commit", "-qm", "add symlink")
+        sha = self.git_cmd("rev-parse", "HEAD").strip()
         with self.assertRaisesRegex(ValueError, "outside the release checkout"):
             source_manifest(self.root, sha, "v3.4.1")
 
