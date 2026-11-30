@@ -129,7 +129,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Engram API",
-    version="3.2.2",
+    version="3.2.3",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
@@ -272,7 +272,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "engram", "version": "3.2.2", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
+    return {"status": "ok", "service": "engram", "version": "3.2.3", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
 
 
 @app.get('/api/v1/observability')
