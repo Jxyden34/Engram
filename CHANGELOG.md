@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.4.1 — 2026-11-30
+
+- Recognise text in **scanned PDF documents** with local Poppler page rendering and offline Tesseract OCR when a PDF contains no selectable text. PDFs with existing selectable text retain their original direct extraction behaviour.
+- Cap scanned OCR at 8 pages, 12 MiB input, 1800-pixel page renders, 20 MiB rendered PNG, and 30-second tool timeouts per render/recognition step. Reject blank or oversized scans with explicit errors; no partial silent imports.
+- Keep original document provenance, project scope and explicit candidate-memory review. No external OCR service, credential or database migration is needed.
+- Add scanned PDF OCR regression tests and install Poppler in the backend image. Align root/API/MCP/web/mobile/DR release metadata; increment Android/iOS native build numbers for a future signed preview.
+- Audio/video processing and larger scanned-document pipelines remain in [issue #197](https://github.com/Jxyden34/Engram/issues/197).
+
+
 ## 3.4.0 — 2026-11-30
 
 - Launch a **roadmap-backed Multimodal Memory increment**: photo and screenshot uploads from the Documents page, with camera-capable mobile-browser file picker, project-scoped provenance, validated PNG/JPEG limits, authenticated no-cache image previews and local English OCR.

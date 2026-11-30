@@ -1,6 +1,6 @@
 # Engram roadmap gap audit
 
-Audited: **30 November 2026**, against the source at `main` following v3.3.0 and the v3.4.0 candidate. This is an implementation audit, **not** a claim of live provider qualification. Read `docs/ROADMAP.md` for product direction. The feature issue links below carry acceptance criteria and make every known uncompleted feature trackable.
+Audited: **30 November 2026**, against the source at `main` following published v3.4.0 and the v3.4.1 scanned-PDF OCR candidate. This is an implementation audit, **not** a claim of live provider qualification. Read `docs/ROADMAP.md` for product direction. The feature issue links below carry acceptance criteria and make every known uncompleted feature trackable.
 
 Status: **shipped** = present on a published release with CI coverage; **candidate** = new code in the v3.4.0 PR, not yet proved in production; **preview** = implemented but live/device qualification required; **missing** = roadmap capability not yet implemented. Do not change a status to shipped without evidence.
 
@@ -34,7 +34,7 @@ Status: **shipped** = present on a published release with CI coverage; **candida
 | v3.1 API Gateway | Project API keys, rotation, OAuth clients/scopes/grants, audits | Live end-to-end OAuth/MCP isolation verification | [#205](https://github.com/Jxyden34/Engram/issues/205) |
 | v3.2 Notifications | Web/native notification inboxes, optional Telegram and deduplication | Live delivery, alerts, rollback and actionability | [#174](https://github.com/Jxyden34/Engram/issues/174), [#175](https://github.com/Jxyden34/Engram/issues/175) |
 | v3.3 Mobile | Native Timeline, offline favourites, capture, speech transcript review, shares, search, Agent review, notifications | Signed iOS/Android builds, native photo share/camera and physical qualification | [#196](https://github.com/Jxyden34/Engram/issues/196) |
-| v3.4 Multimodal | Shipped PNG capture and OCR; **candidate** JPEG/PNG photo provenance, local OCR, authenticated no-cache previews and review flow, cached mobile Timeline | Native images, audio, video, scanned PDFs, multimodal previews, provider/device tests | [#197](https://github.com/Jxyden34/Engram/issues/197), [#196](https://github.com/Jxyden34/Engram/issues/196) |
+| v3.4 Multimodal | v3.4.0 ships PNG/JPEG photo sources, local OCR, authenticated preview, human review and cached Timeline; **v3.4.1 candidate** adds bounded scanned-PDF OCR | Native image sharing, audio/video, mixed-media PDF processing, provider/device tests | [#197](https://github.com/Jxyden34/Engram/issues/197), [#196](https://github.com/Jxyden34/Engram/issues/196) |
 | v3.5 Graph Explorer | Base graph and memory history exist | Clustering, graph timeline, edge confidence, conflict visualisation, source drill-down and project-boundary UI | [#198](https://github.com/Jxyden34/Engram/issues/198) |
 
 ## This PR: v3.4.0 deliverables and release gates
@@ -51,3 +51,7 @@ Before the release is called production successful, check the published immutabl
 ## Security and product principles
 
 All imported sources remain scoped to the project, preserve original provenance, and require human review before becoming memories. New media support must bound size, pixels, duration and decompression. Provider OAuth should request the smallest read-only scope and support revocation. Graph and team access must respect database RLS, with explicit auditing of cross-project operations. Activation measurement must not store actual memory text. Never represent planned integrations or untested physical devices as production ready.
+
+## v3.4.1 follow-up
+
+Issue [#197](https://github.com/Jxyden34/Engram/issues/197) is partially addressed by local, bounded scanned-PDF OCR in the v3.4.1 candidate. Selectable-text PDFs remain unchanged; fully scanned PDFs of up to 8 pages / 12 MiB are rasterised at a safe resolution and locally OCRed. Mixed text/scanned pages, audio and video remain unimplemented. Do not close #197 until the rest of its acceptance criteria are met.
