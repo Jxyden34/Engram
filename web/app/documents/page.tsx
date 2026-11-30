@@ -33,6 +33,8 @@ export default function DocumentsPage() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BulkResult | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoMessage, setPhotoMessage] = useState("");
 
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -166,6 +168,32 @@ export default function DocumentsPage() {
     }
   }
 
+  async function uploadPhoto(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (photoBusy) return;
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const photo = fd.get("file");
+    if (!(photo instanceof File) || !photo.name.match(/\.(png|jpe?g)$/i)) {
+      setError("Select a PNG or JPEG photo.");
+      return;
+    }
+    setPhotoBusy(true);
+    setError("");
+    setPhotoMessage("");
+    try {
+      await api("/api/v1/documents", { method: "POST", body: fd });
+      setPhotoMessage("Photo saved as a project source. OCR runs in the background; check the document status and review any recognised text before saving it as a memory.");
+      form.reset();
+      load();
+      setTimeout(load, 2500);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   const selectedBytes = selected.reduce((total, file) => total + file.size, 0);
 
   return (
@@ -215,7 +243,7 @@ export default function DocumentsPage() {
             multiple
             hidden
             onChange={chooseFiles}
-            accept=".pdf,.docx,.txt,.md,.csv,.json,.log,.yaml,.yml,.ics,.zip"
+            accept=".png,.jpg,.jpeg,.pdf,.docx,.txt,.md,.csv,.json,.log,.yaml,.yml,.ics,.zip"
           />
           <input
             ref={folderInput}
@@ -320,11 +348,26 @@ export default function DocumentsPage() {
         )}
       </section>
 
+      <section className="panel" aria-label="Photo and screenshot capture">
+        <div className="panelHead">
+          <div>
+            <h2>Photos &amp; screenshots</h2>
+            <p className="sectionDescription">Take a photo on your phone or choose an existing PNG/JPEG image. Engram securely stores it as a source document, runs local OCR for visible text, and keeps the original file for download.</p>
+          </div>
+        </div>
+        <form className="row" style={{ flexWrap: "wrap" }} onSubmit={uploadPhoto}>
+          <input aria-label="Choose photo or take a picture" className="input" type="file" name="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" capture="environment" required disabled={photoBusy}/>
+          <button className="button primary" type="submit" disabled={photoBusy}>{photoBusy ? "Uploading photo…" : "Save photo"}</button>
+        </form>
+        {!!photoMessage && <p className="successBox" role="status">{photoMessage}</p>}
+        <p className="meta" style={{ marginTop: 12 }}>Photo capture depends on browser camera support. Photos remain sources, not automatically approved facts. No cloud image recognition is used.</p>
+      </section>
+
       <section className="panel">
         <div className="panelHead">
           <div>
             <h2>Single document</h2>
-            <div className="meta">PDF, DOCX, TXT, Markdown, CSV, JSON, YAML and logs</div>
+            <div className="meta">Images (PNG/JPEG), PDF, DOCX, TXT, Markdown, CSV, JSON, YAML and logs</div>
           </div>
           <form className="row" onSubmit={uploadSingle}>
             <input
@@ -332,7 +375,7 @@ export default function DocumentsPage() {
               type="file"
               name="file"
               required
-              accept=".pdf,.docx,.txt,.md,.csv,.json,.log,.yaml,.yml,.ics"
+              accept=".png,.jpg,.jpeg,.pdf,.docx,.txt,.md,.csv,.json,.log,.yaml,.yml,.ics"
             />
             <button className="button primary">Upload</button>
           </form>
