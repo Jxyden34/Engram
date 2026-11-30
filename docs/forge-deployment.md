@@ -1,0 +1,38 @@
+# FORGE: approved Engram deployments
+
+This repository has a GitHub-to-Forgejo bridge in `.github/workflows/forge-bridge.yml`.
+
+## Events
+
+- **Push to main**: the existing GitHub `CI` workflow runs. Only a successful **push** run triggers the bridge. The bridge waits until `Engram-Mirror` has the same commit, then dispatches `engram-docker.yml` with the full 40-character SHA.
+- **Publish a GitHub Release** (not draft/prerelease): the bridge verifies the release tag points to a commit on main, waits for **both** Forgejo OCI images, then dispatches `forge-gitops`'s manually tested `engram-deploy.yml` using that exact SHA. Publishing the release is the explicit confirmation.
+- **Manual**: `forge-gitops` → Actions → `FORGE - Deploy Engram` continues to support a pinned SHA and does not require a GitHub Release.
+
+Neither GitHub dispatch endpoint waits for the downstream Forgejo job to finish. Check both FORGE Actions runs for success. The bridge prevents **requesting** production when images are missing, not failed deployments after they start.
+
+## One-time setup (not performed automatically)
+
+1. In Forgejo, create a scoped PAT with permission to dispatch Actions on **only** `jxyden34/Engram-Mirror`. Save this as a GitHub **repository secret** named `FORGEJO_BUILD_DISPATCH_TOKEN`. It needs API access to read the mirror's main branch.
+2. Create a separate Forgejo PAT scoped to **only** private `jxyden34/forge-gitops` with the permission necessary to dispatch its Actions and **read package images** from `jxyden34`. Store this as a GitHub **production environment secret**, `FORGEJO_PROD_DISPATCH_TOKEN`.
+3. In GitHub → Settings → Environments → create `production`. If available on your GitHub plan and repository visibility, configure required reviewer approval, restrict to release tags, and ensure environment secrets are inaccessible before approval. Publishing a Release is already an explicit separate confirmation from merging to main.
+4. Ensure `Engram-Mirror` is a working **pull mirror** of this repository. The build workflow is `.forgejo/workflows/engram-docker.yml`; it must accept `release_sha` and have existing `REGISTRY_TOKEN` available for publishing images.
+5. Ensure private `forge-gitops` has the previously manually tested `.forgejo/workflows/engram-deploy.yml` with secrets `BLACKWALL_DEPLOY_KEY` and `BLACKWALL_KNOWN_HOSTS`. Keep this deployment workflow, SSH key and deploy-account controls off the public source repository.
+6. On Blackwall, verify the root-owned `/usr/local/sbin/forge-engram-deploy` controller, root-owned state directory, restricted sudoers and current verified backup. Test its health and rollback operations **on staging** before relying on automatic rollback in production.
+7. Require GitHub branch protection and CI on main. Review release changes, DB migrations and data compatibility before publishing a release.
+
+Forgejo token scope names can vary by version. Select **specific repositories** wherever possible and avoid using a full-account/admin token.
+
+## Controlled first test
+
+1. Merge the bridge PR after its GitHub CI passes.
+2. Wait until `Engram-Mirror` receives the merge commit and verify the FORGE Docker build run succeeds, publishing both images with `forge-<full SHA>` tags.
+3. Test `forge-gitops` manual deployment using the **already-running** `c0c72e6c6e6ecfc16df47c09ee4dd13c3296b33d` release. It should report "Release already configured" and change nothing.
+4. Use a future **reviewed, compatible, green-CI release** for an end-to-end changeover test. Avoid forcing a production failure solely to test rollback.
+5. Confirm application health and both worker processes, then inspect the forge-gitops deploy run. For an incident, manually run the rollback operation from Blackwall if needed and investigate.
+
+## Important limitations
+
+- The currently installed deploy controller's health-check URL must be verified against the actual production networking before a real deployment. Do not assume the sample `127.0.0.1:8080` or `/health` URLs are correct.
+- The controller does not automatically apply or roll back database migrations. Backup recency, backup restoreability, and migration compatibility remain separate release requirements.
+- The GitHub bridge requests a Forgejo workflow dispatch but cannot itself attest that the downstream deployment succeeded. Use Forgejo Actions as the source of truth for now.
+- `workflow_run` only acts on successful `CI` **push** runs from `main`. A failed or newer mirror commit can suppress an older build request without affecting production.

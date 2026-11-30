@@ -1,0 +1,157 @@
+name: FORGE - GitHub to Calisto
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  request-build:
+    name: Build images after successful GitHub CI
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait until Forgejo mirror contains the validated commit
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_BUILD_DISPATCH_TOKEN }}
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$FORGEJO_TOKEN"
+          printf '%s' "$BUILD_SHA" | grep -Eq '^[0-9a-f]{40}$'
+
+          # Forgejo pull mirroring may lag behind GitHub CI. Do not dispatch
+          # while the mirror still has the older Docker workflow definition.
+          MIRROR_READY=false
+          for attempt in $(seq 1 60); do
+            current=$(curl --fail-with-body --silent --show-error \
+              --retry 2 -H "Authorization: token $FORGEJO_TOKEN" \
+              "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-Mirror/branches/main" \
+              | jq -r '.commit.id // empty') || current=""
+
+            if [ "$current" = "$BUILD_SHA" ]; then
+              MIRROR_READY=true
+              break
+            fi
+
+            echo "Waiting for GitHub commit $BUILD_SHA to reach Forgejo (attempt $attempt/60)"
+            sleep 15
+          done
+          [ "$MIRROR_READY" = true ] || {
+            echo "Forgejo mirror did not reach this exact commit. No build dispatched." >&2
+            exit 1
+          }
+
+      - name: Dispatch exact commit to FORGE
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_BUILD_DISPATCH_TOKEN }}
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          jq -nc --arg sha "$BUILD_SHA" \
+            '{ref:"main", inputs:{release_sha:$sha}}' > /tmp/forge-payload.json
+
+          curl --fail-with-body --silent --show-error \
+            --retry 3 -X POST \
+            -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/forge-payload.json \
+            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-Mirror/actions/workflows/engram-docker.yml/dispatches"
+
+          echo "FORGE build requested for $BUILD_SHA"
+          echo "The GitHub job confirms dispatch, not successful image publication."
+
+  request-production-deploy:
+    name: Confirmed GitHub release to Blackwall
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout release with full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release points to a commit on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          RELEASE_SHA="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+          printf '%s' "$RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || {
+            echo "Release is not based on the main branch" >&2
+            exit 1
+          }
+          echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
+          echo "GitHub approved release commit $RELEASE_SHA"
+
+      - name: Require successful GitHub CI on release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=50" \
+            | jq -e --arg sha "$RELEASE_SHA" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | length > 0' \
+            || {
+              echo "No successful main push CI run exists for this release commit" >&2
+              exit 1
+            }
+
+      - name: Wait for both release images in FORGE
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$FORGEJO_TOKEN"
+          printf '%s' "$FORGEJO_TOKEN" | \
+            docker login git.hindley.tech -u jxyden34 --password-stdin
+          trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
+
+          TAG="forge-$RELEASE_SHA"
+          REGISTRY="git.hindley.tech/jxyden34"
+          READY=false
+
+          for attempt in $(seq 1 45); do
+            if docker manifest inspect "$REGISTRY/engram-api:$TAG" >/dev/null 2>&1 \
+              && docker manifest inspect "$REGISTRY/engram-web:$TAG" >/dev/null 2>&1; then
+              READY=true
+              break
+            fi
+            echo "Waiting for FORGE API/web images for $RELEASE_SHA (attempt $attempt/45)"
+            sleep 20
+          done
+
+          [ "$READY" = true ] || {
+            echo "Images unavailable. Production was not requested." >&2
+            exit 1
+          }
+
+      - name: Request deployment through private forge-gitops
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          jq -nc --arg sha "$RELEASE_SHA" \
+            '{ref:"main", inputs:{release_sha:$sha}}' > /tmp/forge-payload.json
+
+          curl --fail-with-body --silent --show-error \
+            --retry 3 -X POST \
+            -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/forge-payload.json \
+            "https://git.hindley.tech/api/v1/repos/jxyden34/forge-gitops/actions/workflows/engram-deploy.yml/dispatches"
+
+          echo "Blackwall deployment requested for approved GitHub release $RELEASE_SHA"
+          echo "Confirm the final result in the private forge-gitops Actions run."

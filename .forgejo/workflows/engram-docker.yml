@@ -1,51 +1,61 @@
-
 name: Engram - FORGE Docker Build
 
 on:
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Optional exact 40-character GitHub main commit SHA"
+        required: false
+        type: string
+
+concurrency:
+  group: engram-forge-image-build
+  cancel-in-progress: false
 
 jobs:
   build-images:
-    name: Build Engram Docker Images
+    name: Build and publish Engram images
     runs-on: forge-ci
-
     container:
       image: docker:29-cli
+    env:
+      BUILD_SHA: ${{ inputs.release_sha || github.sha }}
 
     steps:
       - name: Install Git
         run: apk add --no-cache git
 
-      - name: Checkout exact mirrored commit
+      - name: Validate requested commit
         run: |
           set -eu
+          echo "$BUILD_SHA" | grep -Eq '^[0-9a-f]{40}$' || {
+            echo "Invalid GitHub commit SHA" >&2
+            exit 2
+          }
 
+      - name: Checkout exact GitHub commit
+        run: |
+          set -eu
           git init
           git remote add origin https://github.com/Jxyden34/Engram.git
-          git fetch --depth 1 origin "$GITHUB_SHA"
+          git fetch --depth 1 origin "$BUILD_SHA"
           git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
 
       - name: Check Docker connection
-        run: |
-          docker info --format 'Docker engine: {{.ServerVersion}}'
+        run: docker info --format 'Docker engine: {{.ServerVersion}}'
 
       - name: Build Engram API
-        run: |
-          docker build \
-            -t "engram-api:forge-${GITHUB_SHA}" \
-            ./backend
+        run: docker build -t "engram-api:forge-$BUILD_SHA" ./backend
 
       - name: Build Engram Web
-        run: |
-          docker build \
-            -t "engram-web:forge-${GITHUB_SHA}" \
-            ./web
+        run: docker build -t "engram-web:forge-$BUILD_SHA" ./web
 
       - name: Verify built images
         run: |
           docker image inspect \
-            "engram-api:forge-${GITHUB_SHA}" \
-            "engram-web:forge-${GITHUB_SHA}" \
+            "engram-api:forge-$BUILD_SHA" \
+            "engram-web:forge-$BUILD_SHA" \
             --format '{{.RepoTags}}'
 
       - name: Publish images to Forgejo Registry
@@ -54,41 +64,20 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           set -eu
+          test -n "$REGISTRY_TOKEN" || { echo "REGISTRY_TOKEN missing" >&2; exit 1; }
 
           REGISTRY="git.hindley.tech/jxyden34"
-          TAG="forge-${GITHUB_SHA}"
-
-          test -n "$REGISTRY_TOKEN"
-
+          TAG="forge-$BUILD_SHA"
           trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
 
-          echo "Logging into Forgejo Registry"
-
-          printf '%s' "$REGISTRY_TOKEN" |
+          printf '%s' "$REGISTRY_TOKEN" | \
             docker login git.hindley.tech \
-              --username jxyden34 \
-              --password-stdin
+              --username jxyden34 --password-stdin
 
-          echo "Tagging API image"
-
-          docker tag \
-            "engram-api:$TAG" \
-            "$REGISTRY/engram-api:$TAG"
-
-          echo "Tagging Web image"
-
-          docker tag \
-            "engram-web:$TAG" \
-            "$REGISTRY/engram-web:$TAG"
-
-          echo "Publishing API image"
+          docker tag "engram-api:$TAG" "$REGISTRY/engram-api:$TAG"
+          docker tag "engram-web:$TAG" "$REGISTRY/engram-web:$TAG"
 
           docker push "$REGISTRY/engram-api:$TAG"
-
-          echo "Publishing Web image"
-
           docker push "$REGISTRY/engram-web:$TAG"
 
-          echo "Both images published successfully"
-          echo "API: $REGISTRY/engram-api:$TAG"
-          echo "Web: $REGISTRY/engram-web:$TAG"
+          echo "Published both Engram images for GitHub commit $BUILD_SHA"
