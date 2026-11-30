@@ -29,7 +29,7 @@ jobs:
       - name: Validate isolated staging scripts and Compose
         run: |
           set -euo pipefail
-          shellcheck ops/staging/bootstrap.sh ops/staging/deploy.sh ops/staging/ssh-gateway.sh
+          shellcheck ops/staging/bootstrap.sh ops/staging/deploy.sh ops/staging/ssh-gateway.sh ops/staging/cleanup.sh
           bash -n ops/staging/deploy.sh
           sh -n ops/staging/bootstrap.sh ops/staging/ssh-gateway.sh ops/staging/smoke.sh
           cp .env.example .env
