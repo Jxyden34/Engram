@@ -2,9 +2,9 @@
 import { CSSProperties, PointerEvent, useId, useMemo, useRef, useState } from "react";
 import { Graph, Point, entityColour, graphBounds, matchesEntity, nodeRadius } from "@/lib/graph";
 
-export default function NetworkMap({ graph, positions, selectedId, query, allLabels, onSelect, onClear }: {
+export default function NetworkMap({ graph, positions, selectedId, query, allLabels, onSelect, onClear, eventCounts }: {
   graph: Graph; positions: Map<string, Point>; selectedId: string; query: string; allLabels: boolean;
-  onSelect: (id: string) => void; onClear: () => void;
+  onSelect: (id: string) => void; onClear: () => void; eventCounts?: Map<string, number>;
 }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -97,17 +97,20 @@ export default function NetworkMap({ graph, positions, selectedId, query, allLab
       {graph.nodes.map(node => {
         const p = positions.get(node.id); if (!p) return null;
         const radius = nodeRadius(node), connected = !hasActive || neighbours.has(node.id);
+        const eventCount = eventCounts?.get(node.id) || 0;
         const matched = !!query.trim() && matchesEntity(node, query);
         const showLabel = allLabels || graph.nodes.length <= 18 || node.id === active || labelledNodes.has(node.id) || matched;
         return <g data-entity={node.id} key={node.id} role="button" tabIndex={0} aria-pressed={selectedId === node.id}
-          aria-label={`${node.name}, ${node.entity_type}, ${node.memory_count} linked memories`} className={`networkNode${connected ? "" : " isDimmed"}${node.id === selectedId ? " isSelected" : ""}`}
+          aria-label={`${node.name}, ${node.entity_type}, ${node.memory_count} linked memories${eventCount ? `, ${eventCount} linked timeline events` : ''}`} className={`networkNode${connected ? "" : " isDimmed"}${node.id === selectedId ? " isSelected" : ""}`}
           style={{ "--node-colour": entityColour(node.entity_type) } as CSSProperties}
           transform={`translate(${p.x},${p.y})`} onClick={() => onSelect(node.id)} onMouseEnter={() => setHovered(node.id)} onMouseLeave={() => setHovered("")}
           onFocus={() => setHovered(node.id)} onBlur={() => setHovered("")}
           onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(node.id); } }}>
-          <title>{node.name} · {node.entity_type} · {node.memory_count} linked memories</title>
+          <title>{node.name} · {node.entity_type} · {node.memory_count} linked memories{eventCount ? ` · ${eventCount} timeline events` : ''}</title>
           <circle className="networkHit" r={Math.max(22, radius + 6)} /><circle className="networkHalo" r={radius + 6} />
-          <circle className="networkDot" r={radius} /><text className="networkInitial" textAnchor="middle" y="4">{node.name.trim().slice(0, 2).toUpperCase()}</text>
+          <circle className="networkDot" r={radius} />
+          {eventCount > 0 && <><circle className="networkEventMarker" cx={radius * .8} cy={-radius * .8} r={8} /><text className="networkEventCount" textAnchor="middle" x={radius * .8} y={-radius * .8 + 3}>{eventCount > 9 ? '9+' : eventCount}</text></>}
+          <text className="networkInitial" textAnchor="middle" y="4">{node.name.trim().slice(0, 2).toUpperCase()}</text>
           {showLabel && <text className="networkLabel" textAnchor="middle" y={radius + 18}>{node.name.length > 24 ? `${node.name.slice(0, 23)}…` : node.name}</text>}
         </g>;
       })}

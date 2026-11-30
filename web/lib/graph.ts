@@ -92,3 +92,70 @@ export function graphBounds(nodes: Entity[], positions: Map<string, Point>) {
   const left = Math.min(...points.map(p => p.x)) - 100, top = Math.min(...points.map(p => p.y)) - 65;
   return { x: left, y: top, width: Math.max(220, Math.max(...points.map(p => p.x)) + 100 - left), height: Math.max(180, Math.max(...points.map(p => p.y)) + 65 - top) };
 }
+
+/** Project-scoped timeline context attached by canonical/alias entity names.
+ * Only explicit event entity links count. A title containing the entity name
+ * is never enough to create an inferred relationship.
+ */
+export type GraphEvent = {
+  id: string; title: string; event_type: string;
+  occurred_at?: string | null; description?: string | null;
+  entities?: string[]; source_memory_id?: string | null;
+};
+const canonicalEntityName = (value: string) =>
+  value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+export function eventsForEntity(events: GraphEvent[], entity: Entity | null | undefined, limit = 25): GraphEvent[] {
+  if (!entity) return [];
+  const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
+  return events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name))))
+    .sort((a, b) => (b.occurred_at || '').localeCompare(a.occurred_at || '') || a.id.localeCompare(b.id))
+    .slice(0, Math.min(Math.max(0, limit), 50));
+}
+
+export function timelineEventCounts(events: GraphEvent[], entities: Entity[]): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const entity of entities) {
+    // The marker is a true count across the bounded 200-event API response,
+    // not just the maximum 50 entries returned by the inspector helper.
+    const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
+    const count = events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name)))).length;
+    if (count) result.set(entity.id, count);
+  }
+  return result;
+}
+
+/** A connected group is inferred solely from explicitly stored graph edges.
+ * This operates on the already project-scoped and filtered API sample.
+ */
+export type GraphCluster = { id: string; entityIds: string[]; label: string; edgeCount: number };
+export function graphClusters(graph: Graph): GraphCluster[] {
+  const nodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
+  const parent = new Map(nodes.map(node => [node.id, node.id]));
+  const root = (id: string): string => {
+    let current = id;
+    while (parent.get(current) !== current) current = parent.get(current)!;
+    return current;
+  };
+  for (const edge of graph.edges) {
+    if (!parent.has(edge.from_entity_id) || !parent.has(edge.to_entity_id)) continue;
+    const left = root(edge.from_entity_id), right = root(edge.to_entity_id);
+    if (left !== right) parent.set(right, left);
+  }
+  const grouped = new Map<string, Entity[]>();
+  for (const node of nodes) {
+    const id = root(node.id);
+    grouped.set(id, [...(grouped.get(id) || []), node]);
+  }
+  return [...grouped.values()].map(members => {
+    const ids = new Set(members.map(node => node.id));
+    const leader = [...members].sort((a, b) =>
+      b.memory_count - a.memory_count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0];
+    return {
+      id: leader.id,
+      entityIds: members.map(node => node.id),
+      label: leader.name,
+      edgeCount: graph.edges.filter(edge => ids.has(edge.from_entity_id) && ids.has(edge.to_entity_id)).length,
+    };
+  }).sort((a, b) => b.entityIds.length - a.entityIds.length || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+}
