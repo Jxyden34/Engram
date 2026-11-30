@@ -346,15 +346,14 @@ Ingest:
 - attachments
 - important threads
 
-#### First release: Gmail
+#### First release: Gmail (🧪 implemented preview)
 
-- 🟡 OAuth authorization with `gmail.readonly` only.
-- 🟡 User-selected Gmail query, label and sync limit.
-- 🟡 Scheduled bounded-query sync with idempotent document updates.
-- 🧪 Each run reads up to 500 matches. A manual, bounded date-range backfill is available in v3.1.0.
-- 🟡 Encrypted refresh-token storage and account disconnect / revocation.
-- 🟡 Message provenance, search indexing and candidate-memory review.
-- 🟡 No compose, send, modify, delete, attachment or mailbox-wide default sync.
+- 🧪 Read-only OAuth `gmail.readonly` with user-selected query, label and sync limit.
+- 🧪 Scheduled bounded idempotent ingestion, up to 500 matches per run, plus a manual bounded backfill.
+- 🧪 Encrypted token refresh, account disconnect/revocation and message provenance.
+- 🧪 Search indexing and human-reviewed candidate memories.
+- ✅ No compose/send/modify/delete/attachment or mailbox-wide default sync.
+- 🟡 **Still needed:** real Google consent, selected-label sync, credential expiry/revocation, retry and project-isolation qualification ([#204](https://github.com/Jxyden34/Engram/issues/204)).
 
 ### Calendar
 
@@ -591,8 +590,8 @@ Move cold memories into archival state while keeping them searchable.
 The first development increment adds an administrator dashboard for project-scoped
 API/model timing, ingestion, candidate review and connector totals, with separately
 labelled deployment-wide queue and service readiness. It uses bounded Redis aggregates
-and existing PostgreSQL/RLS; no new monitoring stack is required. This is development
-work, not a v2.9 release or deployment. See [measurement boundaries and follow-ups](OBSERVABILITY.md).
+and existing PostgreSQL/RLS; no new monitoring stack is required. The dashboard and metrics were subsequently included in stable v3 releases; this
+historical v2.9 design milestone is not a separate release. See [measurement boundaries and follow-ups](OBSERVABILITY.md).
 
 Metrics for:
 
