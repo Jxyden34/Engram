@@ -116,7 +116,10 @@ export function eventsForEntity(events: GraphEvent[], entity: Entity | null | un
 export function timelineEventCounts(events: GraphEvent[], entities: Entity[]): Map<string, number> {
   const result = new Map<string, number>();
   for (const entity of entities) {
-    const count = eventsForEntity(events, entity, 50).length;
+    // The marker is a true count across the bounded 200-event API response,
+    // not just the maximum 50 entries returned by the inspector helper.
+    const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
+    const count = events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name)))).length;
     if (count) result.set(entity.id, count);
   }
   return result;
