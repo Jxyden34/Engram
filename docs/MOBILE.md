@@ -1,5 +1,12 @@
 # Engram mobile preview (iOS and Android)
 
+## v3.3.0 mobile companion expansion: native Timeline
+
+A new **Timeline** tab in the native Library section lists up to 200 events scoped to your currently selected project via the existing authenticated `/api/v1/timeline/events` API. Filter by event type or search event titles, descriptions, types and linked entity names. Events display the event time, title, description, importance and any linked entities. When an event names a source memory, **Open source memory** fetches it through that same project's authenticated API scope and opens the memory detail view. The list is read-only in v3.3.0: create and edit events through the web Timeline, and refresh the native list after changes.
+
+This milestone reuses existing mobile session, project and backend controls. It does not store timeline events offline. The existing encrypted-on-device memory favourites and local Inbox remain separate from the server and unchanged. Mobile version and Expo release metadata follow `3.3.0`; Android versionCode is `15` and iOS buildNumber is `12`. The `alpha1` channel and `2.7.0-alpha1-native3` runtime remain unchanged. **Neither CI nor this source change is evidence of a signed or physically qualified mobile build.** Test on both physical platforms before promoting any native binary.
+
+
 ## v3.2.1 source metadata
 
 The companion source version and Expo `extra.release` are updated to `3.2.1`
