@@ -1,0 +1,126 @@
+name: Recover pending production release
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: engram-recover-production
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Retry a failed release after a deployment-pipeline fix
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout current main and immutable tags
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm pipeline repair and released version
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEALTH_URL: ${{ vars.ENGRAM_PUBLIC_HEALTH_URL || 'https://memory.hindley.tech/health' }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          test "$(git rev-parse HEAD)" = "$main_sha" || { echo "Main moved during recovery, skipping."; exit 0; }
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            test "$CI_HEAD_SHA" = "$main_sha" || { echo "Stale CI run; skipping."; exit 0; }
+            # Version-changing merges already use the normal auto-release path.
+            if ! git diff --quiet "$main_sha^" "$main_sha" -- VERSION; then
+              echo "A version bump was merged. Normal release automation owns this commit."
+              exit 0
+            fi
+            # Recover only when the release or deployment automation was repaired.
+            if git diff --quiet "$main_sha^" "$main_sha" -- \
+              .github/workflows/auto-release.yml \
+              .github/workflows/forge-bridge.yml \
+              .github/workflows/recover-release.yml; then
+              echo "No pipeline repair in this merge; nothing to reconcile."
+              exit 0
+            fi
+          fi
+
+          version="$(tr -d '\r\n' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; exit 1; }
+          tag="v$version"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false' <<< "$release" >/dev/null
+          published="$(jq -r '.published_at' <<< "$release")"
+          target_commit="$(jq -r '.target_commitish' <<< "$release")"
+          [[ "$target_commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Release target is not a pinned commit" >&2; exit 1; }
+          git fetch --force --tags origin >/dev/null
+          tag_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+          test "$tag_sha" = "$target_commit" || { echo "Published release tag differs from target" >&2; exit 1; }
+          git merge-base --is-ancestor "$tag_sha" "$main_sha"
+          test "$(git show "$tag_sha:VERSION" | tr -d '\r\n')" = "$version"
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$tag_sha&event=push&per_page=50" \
+            | jq -e --arg sha "$tag_sha" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | length > 0' >/dev/null \
+            || { echo "No green CI for release SHA $tag_sha" >&2; exit 1; }
+
+          # When public health is readable, avoid redeploying an already-live release.
+          if health="$(curl --fail --silent --show-error --location --connect-timeout 5 --max-time 10 "$HEALTH_URL" 2>/dev/null)"; then
+            healthy_version="$(jq -r 'if .status == "ok" then .version // empty else empty end' <<< "$health" 2>/dev/null || true)"
+            if [ "$healthy_version" = "$version" ]; then
+              echo "$tag is already healthy on the public endpoint. No redeployment."
+              exit 0
+            fi
+          fi
+
+          # Inspect the most recent explicit production-dispatch attempt since publication.
+          # GitHub success only certifies dispatch, not the private controller result.
+          attempts="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/forge-bridge.yml/runs?event=workflow_dispatch&per_page=100")"
+          recent="$(jq -c --arg published "$published" '
+            [.workflow_runs[] | select(.event == "workflow_dispatch" and .created_at >= $published)]
+            | sort_by(.created_at, .id) | last // null
+          ' <<< "$attempts")"
+          if [ "$recent" != "null" ]; then
+            last_status="$(jq -r '.status' <<< "$recent")"
+            last_result="$(jq -r '.conclusion // empty' <<< "$recent")"
+            case "$last_status" in
+              completed) ;;
+              *) echo "A production attempt is already $last_status; skipping duplicate dispatch."; exit 0 ;;
+            esac
+            if [ "$last_result" = "success" ]; then
+              echo "Previous GitHub promotion dispatched successfully. Inspect private deployment if health is unavailable."
+              exit 0
+            fi
+            echo "Most recent production attempt concluded $last_result; eligible for repair retry."
+          else
+            echo "No explicit promotion attempt since $tag was published; eligible for recovery."
+          fi
+
+          echo "release_sha=$tag_sha" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Retry protected production promotion at the immutable release SHA
+        if: steps.target.outputs.release_sha != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ steps.target.outputs.release_sha }}
+          RELEASE_TAG: ${{ steps.target.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run forge-bridge.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f release_sha="$RELEASE_SHA"
+          echo "Requested recovery of $RELEASE_TAG ($RELEASE_SHA)."
+          echo "FORGE bridge must still verify the published tag, CI and both images."
