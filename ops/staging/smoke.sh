@@ -1,45 +1,39 @@
 #!/bin/sh
-# Run on a separate staging VM only; never point this at production.
+# Read-only stage health checks. Must be run on the dedicated staging VM.
 set -eu
-
-BASE="${ENGRAM_STAGING_URL:-http://127.0.0.1:8080}"
-case "$BASE" in
-  http://127.0.0.1:*|http://localhost:*) ;;
-  *) echo "Refusing non-loopback staging URL" >&2; exit 2 ;;
-esac
-BASE="${BASE%/}"
-
-# Require isolated staging containers as well as the local HTTP endpoint.
-: "${ENGRAM_RELEASE_SHA:?Set the exact validated staging commit SHA}"
-printf '%s' "$ENGRAM_RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$' || {
-  echo "Invalid staging release SHA" >&2
-  exit 2
+: "${ENGRAM_RELEASE_SHA:?Set exact SHA}"
+printf '%s' "$ENGRAM_RELEASE_SHA" | grep -Eq '^[a-f0-9]{40}$' || { echo "Invalid staging SHA" >&2; exit 2; }
+[ "$(cat /etc/engram-staging-only 2>/dev/null)" = "ENGRAM_STAGING_VM=1" ] || {
+  echo "Refusing: no dedicated staging VM marker" >&2; exit 2;
 }
-for service in api web worker connector-scheduler; do
-  container="engram-staging-$service-1"
-  image="$(docker inspect --format '{{.Config.Image}}' "$container")" || {
-    echo "Missing isolated staging container: $container" >&2
-    exit 1
-  }
-  running="$(docker inspect --format '{{.State.Running}}' "$container")"
-  [ "$running" = true ] || {
-    echo "Staging $service is not running" >&2
-    exit 1
-  }
+base="${ENGRAM_STAGING_URL:-http://127.0.0.1:8080}"
+[ "$base" = "http://127.0.0.1:8080" ] || {
+  echo "Refusing non-local staging health URL" >&2; exit 2;
+}
+for service in api web worker; do
+  name="engram-staging-$service-1"
+  image="$(docker inspect --format '{{.Config.Image}}' "$name")" || exit 1
+  running="$(docker inspect --format '{{.State.Running}}' "$name")" || exit 1
+  [ "$running" = "true" ] || { echo "Staging $service stopped" >&2; exit 1; }
   case "$image" in
-    *:forge-"$ENGRAM_RELEASE_SHA") ;;
-    *) echo "Staging $service image does not match release" >&2; exit 1 ;;
+    git.hindley.tech/jxyden34/engram-*:forge-"$ENGRAM_RELEASE_SHA") ;;
+    *) echo "Staging $service running wrong image" >&2; exit 1 ;;
   esac
 done
+for disabled in connector-scheduler db-backup object-backup dr-monitor; do
+  name="engram-staging-$disabled-1"
+  if docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then
+    echo "Unsafe staging component is running: $disabled" >&2
+    exit 1
+  fi
+done
 
-health="$(curl --fail --silent --show-error --max-time 15 "$BASE/health")"
+health="$(curl --fail --silent --show-error --max-time 10 "$base/health")"
 printf '%s' "$health" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' || {
-  echo "Staging API health response was not OK" >&2
-  exit 1
+  echo "Staging API not healthy" >&2; exit 1;
 }
-status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' "$BASE/")"
-[ "$status" = 200 ] || {
-  echo "Staging web returned HTTP $status" >&2
-  exit 1
-}
-echo "Staging smoke checks passed: isolated images match, API healthy, web HTTP 200"
+status="$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$base/")"
+[ "$status" = "200" ] || { echo "Staging web HTTP $status" >&2; exit 1; }
+api_health="$(docker inspect --format '{{.State.Health.Status}}' engram-staging-api-1)" || exit 1
+[ "$api_health" = "healthy" ] || { echo "Stage API container not healthy" >&2; exit 1; }
+echo "Staging smoke PASS: exact SHA, API, web and unsafe-service isolation"
