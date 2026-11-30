@@ -24,6 +24,8 @@ jobs:
           sh scripts/check-repo-secrets.sh
       - name: Test DR monitor with isolated PostgreSQL and local replication
         run: python3 scripts/test-dr-monitor.py
+      - name: Test local deployment snapshot safety
+        run: python3 -m unittest discover -s scripts -p 'test_deployment_snapshot.py'
 
   backend:
     runs-on: ubuntu-latest
