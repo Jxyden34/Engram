@@ -62,7 +62,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid stable VERSION." >&2; exit 1; }
           test "$changed_to" = "$version" || { echo "Current version differs from latest version bump." >&2; exit 1; }
           test "$previous" != "$version" || { echo "Not a version change." >&2; exit 1; }
-          test "$(printf '%s\\n' "$previous" "$version" | sort -V | tail -n 1)" = "$version" || { echo "VERSION must increase, not decrease." >&2; exit 1; }
+          test "$(printf '%s\n' "$previous" "$version" | sort -V | tail -n 1)" = "$version" || { echo "VERSION must increase, not decrease." >&2; exit 1; }
 
           # Verify successful CI for the exact release commit. Do not rely
           # only on the triggering workflow event or a successful PR run.
