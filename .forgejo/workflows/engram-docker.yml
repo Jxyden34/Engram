@@ -102,7 +102,7 @@ jobs:
           apk add --no-cache curl
           sh ops/notify-telegram.sh
 
-deploy-staging:
+  deploy-staging:
     name: Deploy verified SHA to isolated staging
     needs: build-images
     if: vars.ENGRAM_STAGING_ENABLED == 'true'
