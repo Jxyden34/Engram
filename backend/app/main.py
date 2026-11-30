@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from io import BytesIO
 from uuid import UUID
-from time import perf_counter
+from time import perf_counter, monotonic
 from starlette.concurrency import run_in_threadpool
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
@@ -106,6 +106,8 @@ from app.security import (
 )
 
 
+_PROCESS_START = monotonic()
+
 cfg = settings()
 
 security = TransportSecuritySettings(
@@ -127,7 +129,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Engram API",
-    version="3.2.1",
+    version="3.2.2",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
@@ -270,7 +272,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "engram", "version": "3.2.1"}
+    return {"status": "ok", "service": "engram", "version": "3.2.2", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
 
 
 @app.get('/api/v1/observability')

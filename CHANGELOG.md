@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.2 — 2026-11-30
+
+- Add read-only `uptime_seconds` to `/health` for operational restart checks.
+- Synchronize API, MCP, web, mobile and operations version metadata.
+- No database migration; validate the revised FORGE release readiness gate and Blackwall deployment.
+
+
 ## 3.2.1 — 2026-11-30
 
 - Add **Memory Time Capsule** to the existing Memories page: resurface a random older memory, view a brief excerpt, and open the complete record.

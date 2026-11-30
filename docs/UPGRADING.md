@@ -227,6 +227,10 @@ Do not blindly overwrite the only production copy without first preserving the f
 8. Keep secrets outside Git.
 
 
+## v3.2.2
+
+This patch adds a non-sensitive `uptime_seconds` field to `/health`. No database migration is required. Confirm existing verified backups, then use the approved exact-SHA FORGE workflow. Verify Blackwall's four application services use the new tag, `/health` reports `3.2.2` with nonnegative uptime, and the private deployment job has succeeded. Native binaries still require independent qualification.
+
 ## v3.2.1
 
 This patch adds the read-only **Memory Time Capsule** panel to the Memories page and
