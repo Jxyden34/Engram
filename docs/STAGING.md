@@ -127,7 +127,13 @@ Forgejo pull mirror --> Calisto build --> OCI images (forge-<SHA>)
    ENGRAM_STAGING_SSH_TARGET=engram-stage-deploy@<staging-TAILSCALE-IP>
    ```
 
-6. Generate a second Forgejo PAT limited to creating commit statuses on
+6. Set the Forgejo mirror Actions **variable**
+   `ENGRAM_FORGEJO_PRIVATE_URL=http://100.89.92.120:3000`, using the current
+   Forgejo VM's Tailscale address. The Calisto runner must reach the private
+   Forgejo API from its build-container network. This intentionally avoids
+   Cloudflare Bot Fight Mode, which previously blocked GitHub API requests.
+
+7. Generate a second Forgejo PAT limited to creating commit statuses on
    `jxyden34/Engram-git-mirror`; save it as the Forgejo mirror secret
    `ENGRAM_STAGING_STATUS_TOKEN`. This is separate from the registry
    read-only credential and the production deployment PAT.
