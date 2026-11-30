@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from io import BytesIO
+from pathlib import PurePosixPath
 from uuid import UUID
 from time import perf_counter, monotonic
 from starlette.concurrency import run_in_threadpool
@@ -859,6 +860,39 @@ async def documents_bulk_upload(
         new_data=result["summary"],
     )
     return result
+
+
+@app.get("/api/v1/documents/{document_id}/preview")
+def document_image_preview(document_id: str, request: Request):
+    """Inline view of image source bytes, subject to existing document permission."""
+    require(request, "document:read")
+    doc = get_document(document_id)
+    suffix = PurePosixPath(doc["filename"]).suffix.lower()
+    mime = (doc.get("content_type") or "").lower()
+    if (suffix == ".png" and mime == "image/png"):
+        media_type = mime
+    elif (suffix in {".jpg", ".jpeg"} and mime == "image/jpeg"):
+        media_type = mime
+    else:
+        raise HTTPException(status_code=415, detail="Only PNG/JPEG sources support image preview")
+    obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
+
+    def stream():
+        try:
+            for chunk in obj.stream(1024 * 1024):
+                yield chunk
+        finally:
+            obj.close()
+            obj.release_conn()
+
+    return StreamingResponse(
+        stream(), media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @app.get("/api/v1/documents/{document_id}/download")
