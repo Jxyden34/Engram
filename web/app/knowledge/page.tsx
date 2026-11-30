@@ -3,8 +3,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Topbar from "@/components/Topbar";
 import Modal from "@/components/Modal";
 import NetworkMap from "@/components/NetworkMap";
-import { api } from "@/lib/api";
-import { Entity, Graph, entityColour, filterGraph, layoutGraph, matchesEntity } from "@/lib/graph";
+import { api, dateText } from "@/lib/api";
+import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, filterGraph, layoutGraph, matchesEntity, timelineEventCounts } from "@/lib/graph";
 
 type Detail = Entity & {
   relations: { id: string; relation_type: string; from_name: string; to_name: string; confidence: number }[];
@@ -20,6 +20,10 @@ export default function KnowledgePage() {
   const [confidence, setConfidence] = useState(0);
   const [focus, setFocus] = useState(false);
   const [labels, setLabels] = useState(false);
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [timelineEvents, setTimelineEvents] = useState<GraphEvent[]>([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailError, setDetailError] = useState("");
@@ -59,6 +63,21 @@ export default function KnowledgePage() {
     return () => controller.abort();
   }, [selectedId, revision]);
 
+  useEffect(() => {
+    if (!showTimeline) {
+      setTimelineEvents([]); setTimelineError(""); setTimelineLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setTimelineEvents([]); setTimelineError(""); setTimelineLoading(true);
+    // Same authenticated, project-scoped API as the native companion Timeline.
+    api<GraphEvent[]>("/api/v1/timeline/events?limit=200", { signal: controller.signal })
+      .then(rows => { if (!controller.signal.aborted) setTimelineEvents(rows); })
+      .catch(error => { if (!controller.signal.aborted) setTimelineError(String(error.message || error)); })
+      .finally(() => { if (!controller.signal.aborted) setTimelineLoading(false); });
+    return () => controller.abort();
+  }, [showTimeline, revision]);
+
   const positions = useMemo(() => layoutGraph(graph), [graph]);
   const visible = useMemo(() => filterGraph(graph, query, type, confidence, focus ? selectedId : ""), [graph, query, type, confidence, focus, selectedId]);
   const types = useMemo(() => [...new Set([...graph.nodes, ...entities].map(n => n.entity_type))].sort(), [graph, entities]);
@@ -66,6 +85,14 @@ export default function KnowledgePage() {
   const selected = (detail?.id === selectedId ? detail : null) || entities.find(n => n.id === selectedId) || graph.nodes.find(n => n.id === selectedId);
   const inMap = graph.nodes.some(n => n.id === selectedId);
   const hiddenSelection = selectedId && !visible.nodes.some(n => n.id === selectedId);
+  const eventCounts = useMemo(
+    () => showTimeline ? timelineEventCounts(timelineEvents, graph.nodes) : new Map<string, number>(),
+    [showTimeline, timelineEvents, graph.nodes],
+  );
+  const selectedTimeline = useMemo(
+    () => showTimeline ? eventsForEntity(timelineEvents, selected) : [],
+    [showTimeline, timelineEvents, selected],
+  );
 
   function clearSelection() { setSelectedId(""); setFocus(false); }
   function resetFilters() { setQuery(""); setType(""); setConfidence(0); setFocus(false); }
@@ -112,9 +139,9 @@ export default function KnowledgePage() {
     </section>
     <div className="knowledgeExplorer">
       <section className="panel knowledgeMapPanel" aria-label="Relationship map" aria-busy={loading}>
-        <div className="panelHead"><div><h2>Relationship map</h2><span className="meta" aria-live="polite">{visible.nodes.length} entities · {visible.edges.length} relationships{query.trim() && " · matches + neighbours"}{focus && " · focused connections"}</span></div><label className="knowledgeCheck"><input type="checkbox" checked={labels} onChange={e => setLabels(e.target.checked)} />All labels</label></div>
+        <div className="panelHead"><div><h2>Relationship map</h2><span className="meta" aria-live="polite">{visible.nodes.length} entities · {visible.edges.length} relationships{query.trim() && " · matches + neighbours"}{focus && " · focused connections"}{showTimeline && ` · ${timelineLoading ? "loading timeline" : `${timelineEvents.length} timeline events`}`}</span></div><div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}><button type="button" className="ghostButton" aria-pressed={showTimeline} onClick={() => setShowTimeline(on => !on)}>{showTimeline ? "✓ Timeline overlay" : "Timeline overlay"}</button><label className="knowledgeCheck"><input type="checkbox" checked={labels} onChange={e => setLabels(e.target.checked)} />All labels</label></div></div>
         {loading && !loaded ? <div className="networkEmpty" role="status">Building your map…</div> : visible.nodes.length ?
-          <NetworkMap graph={visible} positions={positions} selectedId={selectedId} query={query} allLabels={labels} onSelect={setSelectedId} onClear={clearSelection} /> :
+          <NetworkMap graph={visible} positions={positions} selectedId={selectedId} query={query} allLabels={labels} eventCounts={eventCounts} onSelect={setSelectedId} onClear={clearSelection} /> :
           <div className="networkEmpty"><span className="networkEmptyIcon" aria-hidden="true">◎</span><h3>{error && !loaded ? "Map unavailable" : graph.nodes.length ? "No entities match these filters" : "Your connections start here"}</h3><p>{error && !loaded ? "Retry loading the map above." : graph.nodes.length ? "Try a broader search or show all entity types." : "Enrich your memories to discover entities and their relationships, or add an entity yourself."}</p>{graph.nodes.length > 0 && <button className="ghostButton" onClick={resetFilters}>Clear filters</button>}</div>}
         {selectedId && <button className="ghostButton knowledgeMobileDetails" aria-controls="graph-inspector" onClick={() => document.getElementById("graph-inspector")?.focus()}>View entity details ↓</button>}
         <div className="knowledgeLegend">{[...new Set(visible.nodes.map(n => n.entity_type))].sort().map(t => <button key={t} className="knowledgeType" onClick={() => setType(type === t ? "" : t)} aria-pressed={type === t}><i style={{ background: entityColour(t) }} />{t}</button>)}<span className="meta">Larger dots = more linked memories</span></div>
@@ -133,6 +160,19 @@ export default function KnowledgePage() {
               {(!inMap || hiddenSelection) && <p className="meta">{!inMap ? "This entity is outside the current map sample. Increase the map size to explore more connections." : "Current filters hide this entity."}</p>}
               <h3>Relationships</h3>{!detail.relations.length && <p className="meta">No relationships yet.</p>}
               {detail.relations.map(r => <div className="knowledgeRelation" key={r.id}><span>{r.from_name}</span><small>{r.relation_type.replaceAll("_", " ")} → <span>{Math.round(r.confidence * 100)}%</span></small><span>{r.to_name}</span></div>)}
+              {showTimeline && <section aria-label="Entity-linked timeline events">
+                <h3>Timeline connections</h3>
+                {timelineLoading && <p role="status" className="meta">Loading project events…</p>}
+                {!!timelineError && <div className="errorBox" role="alert">Timeline unavailable: {timelineError} <button className="ghostButton" onClick={() => setRevision(v => v + 1)}>Retry</button></div>}
+                {!timelineLoading && !timelineError && !selectedTimeline.length && <p className="meta">No events explicitly linked to this entity in the current project sample.</p>}
+                {!timelineLoading && !timelineError && selectedTimeline.slice(0, 15).map(event => <article className="knowledgeTimelineEvent" key={event.id}>
+                  <span className="meta">{event.occurred_at ? dateText(event.occurred_at) : "Date unknown"} · {event.event_type.replaceAll("_", " ")}</span>
+                  <strong>{event.title}</strong>
+                  {event.description && <p className="meta">{event.description}</p>}
+                  {event.source_memory_id && <a className="ghostButton" href={`/memories/${encodeURIComponent(event.source_memory_id)}`}>Open source memory</a>}
+                </article>)}
+                {selectedTimeline.length > 15 && <p className="meta">Showing 15 of {selectedTimeline.length} linked events.</p>}
+              </section>}
               <h3>Linked memories</h3>{!detail.memories.length && <p className="meta">No linked memories yet.</p>}
               {detail.memories.map(m => <a className="entityMemory" href={`/memories/${m.id}`} key={m.id}><strong>{m.title}</strong><span>{m.memory_type} · {m.importance}/10</span></a>)}
             </>}
