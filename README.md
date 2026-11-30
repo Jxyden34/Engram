@@ -296,6 +296,19 @@ See [FORGE deployment details](docs/forge-deployment.md),
 [observability](docs/OBSERVABILITY.md), and
 [upgrading](docs/UPGRADING.md).
 
+### Optional isolated staging environment
+
+After Calisto publishes a successful image build, FORGE can automatically
+deploy the exact commit to an **independent staging VM**, run API/web checks,
+and record an `engram/staging` result against that SHA. This feature is
+**opt-in**, requires separately provisioned staging credentials and has no
+connection to Blackwall's production database or volumes. Once tested, the
+GitHub Release bridge can require a successful stage status before promoting
+a release, without removing explicit production approval. See the
+[staging guide](docs/STAGING.md) and [issue #177](https://github.com/Jxyden34/Engram/issues/177).
+Do not treat the staging recipe as a deployed environment until its first
+independent staging VM smoke test is recorded.
+
 ### Kubernetes status
 
 **Engram production currently deploys using Docker Compose, not Kubernetes.**
