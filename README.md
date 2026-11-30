@@ -74,8 +74,8 @@ must follow the [upgrade guide](docs/UPGRADING.md), not the fresh-install wizard
 
 Engram 2.8 adds source-cited reflection, reviewed project briefs, memory lifecycle controls, pinning and audited undo. Its shared iOS and Android companion supports project-scoped memories, search, human review and a secure offline library. Native mobile builds remain on their documented preview channel; see [mobile setup](docs/MOBILE.md).
 
-**Current server release:** `v3.2.0`
-**Mobile preview:** `v3.2.0` on the `alpha1` channel
+**Current server release:** `v3.2.1`
+**Mobile preview source:** `v3.2.1` on the `alpha1` channel (native builds require qualification)
 **Recommended deployment:** Linux + Docker Compose + host-managed Cloudflare Tunnel
 
 **v3.0 distribution:** [Native Windows, Linux and macOS setup packages](docs/V3-INSTALLERS.md),

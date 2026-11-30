@@ -33,7 +33,7 @@ companion distribution keeps its preview channel and recorded device gates.
 
 | Track | Current position | Scope |
 | --- | --- | --- |
-| Stable server | **[v3.2.0](https://github.com/Jxyden34/Engram/releases/tag/v3.2.0)** | Notifications, optional Telegram delivery, Calendar sync, and the v3.1 workspace. |
+| Stable server | **[v3.2.1](https://github.com/Jxyden34/Engram/releases/tag/v3.2.1)** | Memory Time Capsule, notifications, optional Telegram delivery, Calendar sync, and the v3.1 workspace. |
 | Native companion | **v2.7.0-alpha1 preview** | Companion source is on `main`; build 8 and native iOS speech still need device qualification. Installed-app runtime and update channels are unchanged. |
 
 v2.7.0 returns to the 2.x numbering by user approval after v6.5.0. Earlier

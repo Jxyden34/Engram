@@ -1,5 +1,13 @@
 # Engram mobile preview (iOS and Android)
 
+## v3.2.1 source metadata
+
+The companion source version and Expo `extra.release` are updated to `3.2.1`
+for alignment with the server and web app. New native build targets are Android
+versionCode `14` and iOS buildNumber `11`. The `alpha1` channel and
+`2.7.0-alpha1-native3` runtime remain unchanged for compatibility.
+This version bump does **not** claim a signed or qualified device release.
+
 ## v3.2.0
 
 The companion matches the desktop version. Android build 13 and iOS build 10
