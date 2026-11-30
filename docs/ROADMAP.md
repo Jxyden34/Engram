@@ -720,7 +720,7 @@ Notify on:
 
 **Already shipped:** PNG screenshots and project source documents, local Tesseract OCR for PNG, and preservation of original uploaded files.
 
-**v3.4.0 candidate:** Dedicated browser photo capture/upload with validated PNG/JPEG size and dimensions, source and capture provenance, local Tesseract OCR of JPEG photos and images, and the existing human-reviewed candidate Memory Inbox. OCR text is not silently accepted as a permanent memory. Bounded, project-scoped offline Timeline events from the v3.3 companion track are included in the same release.
+**v3.4.0 candidate:** Dedicated browser photo capture/upload with validated PNG/JPEG size and dimensions, source and capture provenance, authenticated no-cache image previews, local Tesseract OCR of JPEG photos and images, and the existing human-reviewed candidate Memory Inbox. OCR text is not silently accepted as a permanent memory. Bounded, project-scoped offline Timeline events from the v3.3 companion track are included in the same release.
 
 **Outstanding:** 🟡 Local audio transcription, video frame/audio processing, OCR fallback for scanned PDF pages, multimodal preview/search and controlled retention, plus device qualification of photo capture. [Follow-up #197](https://github.com/Jxyden34/Engram/issues/197).
 
@@ -757,7 +757,9 @@ The [audited implementation matrix](ROADMAP-AUDIT.md) lists evidence, missing sc
 6. 🔵 **Knowledge graph explorer:** [#198](https://github.com/Jxyden34/Engram/issues/198).
 7. 🔵 **Team governance and SSO/SCIM:** [#202](https://github.com/Jxyden34/Engram/issues/202).
 8. 🔵 **Managed readiness, quotas and privacy-respecting activation:** [#203](https://github.com/Jxyden34/Engram/issues/203).
-9. 🟡 **Production proof:** current issues [#173](https://github.com/Jxyden34/Engram/issues/173) disaster recovery, [#174](https://github.com/Jxyden34/Engram/issues/174) build/deploy notifications, [#175](https://github.com/Jxyden34/Engram/issues/175) alert delivery, and [#176](https://github.com/Jxyden34/Engram/issues/176) supply-chain/release security.
+9. 🟡 **Desktop signing and reproducible package qualification:** [#206](https://github.com/Jxyden34/Engram/issues/206).
+10. 🟡 **Scheduled Agent observations with explicit human review:** [#207](https://github.com/Jxyden34/Engram/issues/207).
+11. 🟡 **Production proof:** current issues [#173](https://github.com/Jxyden34/Engram/issues/173) disaster recovery, [#174](https://github.com/Jxyden34/Engram/issues/174) build/deploy notifications, [#175](https://github.com/Jxyden34/Engram/issues/175) alert delivery, and [#176](https://github.com/Jxyden34/Engram/issues/176) supply-chain/release security.
 
 ---
 
