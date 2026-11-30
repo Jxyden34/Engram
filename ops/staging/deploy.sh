@@ -64,6 +64,7 @@ fi
 printf '%s' "$STAGING_REGISTRY_TOKEN" | docker login git.hindley.tech \
   --username "$STAGING_REGISTRY_USER" --password-stdin >/dev/null
 unset STAGING_REGISTRY_TOKEN
+unset COMPOSE_PROFILES
 export ENGRAM_RELEASE_SHA="$sha"
 compose=(docker compose -p engram-staging -f docker-compose.yml -f ops/staging/images.yml)
 git checkout --quiet --detach "$sha"
