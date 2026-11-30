@@ -92,3 +92,32 @@ export function graphBounds(nodes: Entity[], positions: Map<string, Point>) {
   const left = Math.min(...points.map(p => p.x)) - 100, top = Math.min(...points.map(p => p.y)) - 65;
   return { x: left, y: top, width: Math.max(220, Math.max(...points.map(p => p.x)) + 100 - left), height: Math.max(180, Math.max(...points.map(p => p.y)) + 65 - top) };
 }
+
+/** Project-scoped timeline context attached by canonical/alias entity names.
+ * Only explicit event entity links count. A title containing the entity name
+ * is never enough to create an inferred relationship.
+ */
+export type GraphEvent = {
+  id: string; title: string; event_type: string;
+  occurred_at?: string | null; description?: string | null;
+  entities?: string[]; source_memory_id?: string | null;
+};
+const canonicalEntityName = (value: string) =>
+  value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+export function eventsForEntity(events: GraphEvent[], entity: Entity | null | undefined, limit = 25): GraphEvent[] {
+  if (!entity) return [];
+  const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
+  return events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name))))
+    .sort((a, b) => (b.occurred_at || '').localeCompare(a.occurred_at || '') || a.id.localeCompare(b.id))
+    .slice(0, Math.min(Math.max(0, limit), 50));
+}
+
+export function timelineEventCounts(events: GraphEvent[], entities: Entity[]): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const entity of entities) {
+    const count = eventsForEntity(events, entity, 50).length;
+    if (count) result.set(entity.id, count);
+  }
+  return result;
+}
