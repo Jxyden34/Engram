@@ -236,6 +236,41 @@ async def upload(file: UploadFile, actor: str, owner_id: str | None):
     )
 
 
+async def upload_photo(file: UploadFile, actor: str, owner_id: str | None):
+    """Ingest a validated image as a sourced, reviewable document, not a fact."""
+    from datetime import datetime, timezone
+
+    from app.jobs import validate_jpeg, validate_png
+
+    filename = file.filename or ""
+    try:
+        safe_name = safe_relative_name(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Unsafe photo filename") from exc
+    suffix = PurePosixPath(safe_name).suffix.lower()
+    if suffix not in {".png", ".jpg", ".jpeg"}:
+        raise HTTPException(status_code=415, detail="Photos must be PNG or JPEG")
+    raw = await read_limited(file, settings().max_upload_mb * 1024 * 1024)
+    try:
+        if suffix == ".png":
+            validate_png(raw)
+        else:
+            validate_jpeg(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    return store_bytes(
+        raw, safe_name, "image/png" if suffix == ".png" else "image/jpeg",
+        actor, owner_id,
+        source_type="photo",
+        source_metadata={
+            "capture_type": "photo",
+            "received_at": datetime.now(timezone.utc).isoformat(),
+            "original_filename": safe_name,
+            "review_required": True,
+        },
+    )
+
+
 def _validate_zip_entry(info: zipfile.ZipInfo):
     if info.is_dir():
         return
