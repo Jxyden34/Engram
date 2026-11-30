@@ -42,7 +42,7 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
-from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload
+from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
 from app.request_limits import RequestLimitMiddleware
@@ -831,6 +831,16 @@ async def documents_upload(request: Request, file: UploadFile = File(...)):
     p = require(request, "document:write")
     row = await upload(file, p.actor, p.user_id)
     log(p.actor, "document.uploaded", "document", str(row["id"]), request, new_data=row)
+    return row
+
+
+@app.post("/api/v1/documents/photos", status_code=202)
+async def documents_photo_upload(request: Request, file: UploadFile = File(...)):
+    """Authenticated, project-scoped, locally processed photo ingestion."""
+    p = require(request, "document:write")
+    row = await upload_photo(file, p.actor, p.user_id)
+    log(p.actor, "document.photo_uploaded", "document", str(row["id"]), request,
+        new_data={"filename": row["filename"], "source_type": row["source_type"]})
     return row
 
 
