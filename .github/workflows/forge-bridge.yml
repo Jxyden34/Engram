@@ -34,13 +34,19 @@ jobs:
             # Report HTTP errors without parsing an HTML/403 error page as JSON.
             http_code=$(curl --silent --show-error \
               --output /tmp/forge-branch-response \
+              --dump-header /tmp/forge-branch-headers \
               --write-out '%{http_code}' \
               -H "Authorization: token $FORGEJO_TOKEN" \
               -H "Accept: application/json" \
               "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/branches/main")
 
             if [ "$http_code" != "200" ]; then
-              echo "Forgejo mirror branch API returned HTTP $http_code. Check token scope, repository access and WAF/proxy rules." >&2
+              echo "Forgejo mirror branch API returned HTTP $http_code." >&2
+              echo "Safe response metadata (no token or response body):" >&2
+              grep -iE '^(server|content-type|cf-ray|cf-mitigated|www-authenticate|x-request-id):' \
+                /tmp/forge-branch-headers | tr -d '\r' >&2 || true
+              echo "If server=cloudflare or cf-ray is present, inspect Cloudflare Security Events for this request." >&2
+              echo "Otherwise check Forgejo token access and server logs." >&2
               exit 1
             fi
 
