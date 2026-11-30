@@ -229,15 +229,15 @@ Do not blindly overwrite the only production copy without first preserving the f
 
 ## v3.2.2
 
-This patch adds a non-sensitive API process uptime counter to `/health`. No schema migration is required. After CI and image publication succeed, publish the GitHub release to trigger the exact-SHA FORGE readiness gate. Confirm the Blackwall deployment controller finishes, all four services use the release SHA, and `/health` reports version `3.2.2` plus a nonnegative integer `uptime_seconds`. Preserve backups and existing data volumes. Native binaries still require separate qualification.
+This patch adds a non-sensitive `uptime_seconds` field to `/health`. No database migration is required. Confirm existing verified backups, then use the approved exact-SHA FORGE workflow. Verify Blackwall's four application services use the new tag, `/health` reports `3.2.2` with nonnegative uptime, and the private deployment job has succeeded. Native binaries still require independent qualification.
 
-## v3.2.2
+## v3.2.1
 
 This patch adds the read-only **Memory Time Capsule** panel to the Memories page and
 updates release/version metadata. **No new database migration is required** from
 v3.2.0. Confirm recent encrypted PostgreSQL and object backups, then deploy the
 approved `forge-<full commit SHA>` API/web images through the existing FORGE
-GitOps release process. Validate `/health` reports `3.2.2`, the web **Health &
+GitOps release process. Validate `/health` reports `3.2.1`, the web **Health &
 about** page reports the new version, and the Memories Time Capsule panel loads
 a project-scoped memory (or a clear empty state). Keep production secrets and
 volumes unchanged. Mobile source metadata is updated, but native binary
