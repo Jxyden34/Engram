@@ -567,6 +567,14 @@ def memory_create(body: MemoryCreate, request: Request):
     return row
 
 
+@app.get("/api/v1/memories/time-capsule")
+def memory_time_capsule(request: Request, exclude_id: UUID | None = None):
+    """Read-only, project-scoped memory resurfacing for the Memories page."""
+    require(request, "memory:read")
+    return memories.time_capsule(str(exclude_id) if exclude_id else None)
+
+
+
 @app.get("/api/v1/memories/{memory_id}")
 def memory_get(memory_id: str, request: Request):
     require(request, "memory:read")
