@@ -21,6 +21,49 @@ def validate_png(raw: bytes) -> None:
         raise ValueError("PNG must contain at most 25 million pixels")
 
 
+def validate_jpeg(raw: bytes) -> None:
+    """Check JPEG structure and limit decoded pixels before invoking Tesseract.
+
+    This is a lightweight preflight, not a full JPEG decoder. Tesseract still
+    validates the underlying image and is bounded by the worker timeout.
+    """
+    if len(raw) < 16 or raw[:2] != b"\xff\xd8" or raw[-2:] != b"\xff\xd9":
+        raise ValueError("Expected a JPEG image")
+    position = 2
+    start_of_frame = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                      0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    saw_frame = False
+    while position < len(raw) - 2:
+        if raw[position] != 0xFF:
+            raise ValueError("Invalid JPEG marker")
+        while position < len(raw) and raw[position] == 0xFF:
+            position += 1
+        if position >= len(raw):
+            break
+        marker = raw[position]
+        position += 1
+        if marker == 0xDA:  # Entropy data follows the start of scan.
+            break
+        if marker in {0x01, *range(0xD0, 0xD9)}:
+            continue
+        if position + 2 > len(raw):
+            break
+        length = int.from_bytes(raw[position:position + 2], "big")
+        if length < 2 or position + length > len(raw):
+            raise ValueError("Invalid JPEG segment length")
+        if marker in start_of_frame:
+            if length < 7:
+                raise ValueError("Invalid JPEG frame")
+            height = int.from_bytes(raw[position + 3:position + 5], "big")
+            width = int.from_bytes(raw[position + 5:position + 7], "big")
+            if not width or not height or width * height > 25_000_000:
+                raise ValueError("JPEG must contain at most 25 million pixels")
+            saw_frame = True
+        position += length
+    if not saw_frame:
+        raise ValueError("JPEG frame dimensions not found")
+
+
 def extract_calendar_text(raw: bytes) -> str:
     if len(raw) > 5 * 1024 * 1024:
         raise ValueError("Calendar exports must be at most 5 MiB")
@@ -69,14 +112,17 @@ def extract_text(filename: str, raw: bytes) -> str:
     if suffix == ".ics":
         return extract_calendar_text(raw)
 
-    if suffix == ".png":
-        validate_png(raw)
+    if suffix in {".png", ".jpg", ".jpeg"}:
+        if suffix == ".png":
+            validate_png(raw)
+        else:
+            validate_jpeg(raw)
         result = subprocess.run(
             ["tesseract", "stdin", "stdout", "-l", "eng"],
             input=raw, capture_output=True, timeout=30, check=False,
         )
         if result.returncode:
-            raise ValueError("PNG text recognition failed")
+            raise ValueError("Image text recognition failed")
         return result.stdout.decode("utf-8", errors="replace")[:settings().capture_max_chars]
 
     if suffix in {
@@ -132,7 +178,7 @@ def process_document(document_id: str):
         raw = response.read()
         text = extract_text(doc["filename"], raw)
         parts = chunks(text)
-        if not parts and Path(doc["filename"]).suffix.lower() != ".png":
+        if not parts and Path(doc["filename"]).suffix.lower() not in {".png", ".jpg", ".jpeg"}:
             raise ValueError("No extractable text found")
 
         with connect() as conn:
