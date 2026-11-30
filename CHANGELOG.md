@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.0 — 2026-11-30
+
+- Launch a **roadmap-backed Multimodal Memory increment**: photo and screenshot uploads from the Documents page, with camera-capable mobile-browser file picker, project-scoped provenance, validated PNG/JPEG limits and local English OCR.
+- Preserve each photo as a separate source document and queue recognised text for human review in the existing candidate Memory Inbox; do not silently accept it as a memory.
+- Add a bounded offline mobile Timeline snapshot (up to 20 events per server/account/project), stale-cache labelling and explicit clearing of device copies.
+- Add image preflight, upload security and offline-timeline isolation regression tests, plus an audited missing-features matrix at `docs/ROADMAP-AUDIT.md`.
+- Align API/MCP/web/mobile/DR runtime metadata, Android versionCode 16 and iOS buildNumber 13. No database migration.
+- Audio/video, scanned-PDF OCR, signed native mobile builds, M365/cloud/notes connectors, graph explorer, team permissions and managed-service provisioning remain tracked, not falsely marked complete.
+
+
 ## 3.3.0 — 2026-11-30
 
 - Begin **Mobile Companion Expansion** from the v3.3 roadmap with a native, project-scoped **Timeline** in the Library section.
