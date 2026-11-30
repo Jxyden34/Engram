@@ -222,11 +222,14 @@ jobs:
           echo "Private FORGE API reachable. Blackwall's deployment controller checks both images before changing production."
       - name: Wait for both exact-SHA Forgejo images
         env:
-          FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}
+          FORGEJO_PACKAGE_READ_TOKEN: ${{ secrets.FORGEJO_PACKAGE_READ_TOKEN }}
           FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
         run: |
           set -euo pipefail
-          test -n "$FORGEJO_TOKEN"
+          if [ -z "$FORGEJO_PACKAGE_READ_TOKEN" ]; then
+            echo "::error::Missing FORGEJO_PACKAGE_READ_TOKEN. Add a Forgejo PAT with read:package and access to private jxyden34 packages as a GitHub Actions secret (repository or production environment)."
+            exit 1
+          fi
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$FORGEJO_BASE" =~ ^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000$ ]] || exit 1
 
@@ -238,7 +241,7 @@ jobs:
               url="$FORGEJO_BASE/api/v1/packages/jxyden34/container/$image/forge-$RELEASE_SHA"
               code=$(curl --silent --show-error --output /dev/null \
                 --write-out '%{http_code}' --connect-timeout 5 --max-time 15 \
-                -H "Authorization: token $FORGEJO_TOKEN" \
+                -H "Authorization: token $FORGEJO_PACKAGE_READ_TOKEN" \
                 -H "Accept: application/json" "$url") || {
                   ready=false
                   echo "Package API temporarily unreachable for $image"
@@ -247,7 +250,11 @@ jobs:
               case "$code" in
                 200) echo "$image is published for $RELEASE_SHA" ;;
                 404) ready=false; echo "$image not published yet (attempt $attempt/40)" ;;
-                *) echo "Forgejo package API returned HTTP $code for $image; stopping." >&2; exit 1 ;;
+                401|403)
+                  echo "::error::Forgejo denied read access to $image (HTTP $code). The token in FORGEJO_PACKAGE_READ_TOKEN must have read:package scope and access to private packages owned by jxyden34. Repo-only tokens cannot grant package scope."
+                  exit 1
+                  ;;
+                *) echo "::error::Forgejo package API returned HTTP $code for $image; stopping." ; exit 1 ;;
               esac
             done
             if [ "$ready" = true ]; then
