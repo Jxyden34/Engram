@@ -83,6 +83,36 @@ def list_memories(limit=50,offset=0,memory_type=None,tag=None,include_deleted=Fa
     return out
 
 
+
+def time_capsule(exclude_id: str | None = None):
+    """Resurface a random active memory without mutating retrieval statistics.
+
+    Prefer memories created at least 30 days ago. If there are none, fall back
+    to any active memory in the currently scoped project. Try not to return the
+    immediately previous memory if an alternative is available.
+    """
+    query = """
+        SELECT id, title, LEFT(content, 480) AS excerpt, memory_type,
+               importance, tags, created_at,
+               (created_at <= now() - interval '30 days') AS is_throwback
+          FROM memories
+         WHERE deleted_at IS NULL
+           AND archived_at IS NULL
+           AND (valid_to IS NULL OR valid_to > now())
+           AND (%s::uuid IS NULL OR id <> %s::uuid)
+           AND (%s::boolean = false OR created_at <= now() - interval '30 days')
+         ORDER BY random()
+         LIMIT 1
+    """
+    with connect() as conn:
+        # Prefer an older memory, then any different memory, then permit repeat.
+        for previous, prefer_older in ((exclude_id, True), (exclude_id, False), (None, False)):
+            row = conn.execute(query, (previous, previous, prefer_older)).fetchone()
+            if row:
+                return dict(row)
+    return None
+
+
 def _save_version(conn,memory_id: str,snapshot: dict,actor: str,reason: str|None):
     version=conn.execute("SELECT coalesce(max(version_no),0)+1 AS next FROM memory_versions WHERE memory_id=%s",(memory_id,)).fetchone()["next"]
     conn.execute("INSERT INTO memory_versions(memory_id,version_no,snapshot,actor,reason) VALUES (%s,%s,%s::jsonb,%s,%s)",(memory_id,version,json_text(snapshot),actor,reason))
