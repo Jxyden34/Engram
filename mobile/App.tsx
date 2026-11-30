@@ -12,6 +12,7 @@ import Inbox from './src/Inbox';
 import Notifications from './src/Notifications';
 import Timeline from './src/Timeline';
 import type { TimelineEvent } from './src/timeline';
+import { clearOfflineTimeline } from './src/timelineCache';
 import VoiceCapture from './src/VoiceCapture';
 import { captureTemplates } from './src/memoryTools';
 import appConfig from './app.json';
@@ -476,7 +477,7 @@ export default function App() {
             <ScrollView horizontal style={styles.filterRow} contentContainerStyle={styles.filterContent} showsHorizontalScrollIndicator={false}>{memoryTypes.map(type => <Pressable key={type} style={[styles.chip, memoryType === type && styles.chipActive]} accessibilityRole="button" accessibilityState={{ selected: memoryType === type }} accessibilityLabel={`Filter ${type} memories`} onPress={() => setMemoryType(type)}><Text style={styles.chipText}>{type.replaceAll('_', ' ')}</Text></Pressable>)}</ScrollView>
             {visibleMemories.map(card)}{!visibleMemories.length && <Text style={styles.empty}>{favoritesOnly && !favorites.length ? 'Open a memory and tap Save favourite to keep it here.' : 'No memories match this filter.'}</Text>}</>}
       </>}
-      {tab === 'Timeline' && <Timeline key={`${session.origin}:${session.username}:${session.projectId}`} projectId={session.projectId} projectName={projects.find(project => project.id === session.projectId)?.name || session.projectName || 'this project'} request={path => call<TimelineEvent[]>(session, path)} onOpenSource={async id => { const sourceScope = activeScope.current; const source = await call<Memory>(session, `/api/v1/memories/${encodeURIComponent(id)}`); if (activeScope.current !== sourceScope) return; setSelected(source); setTab('Memories'); }} />}
+      {tab === 'Timeline' && <Timeline key={`${session.origin}:${session.username}:${session.projectId}`} projectId={session.projectId} session={session} projectName={projects.find(project => project.id === session.projectId)?.name || session.projectName || 'this project'} request={path => call<TimelineEvent[]>(session, path)} onOpenSource={async id => { const sourceScope = activeScope.current; const source = await call<Memory>(session, `/api/v1/memories/${encodeURIComponent(id)}`); if (activeScope.current !== sourceScope) return; setSelected(source); setTab('Memories'); }} />}
       {tab === 'Search' && <><Text style={styles.section}>Search this project</Text><TextInput style={styles.input} value={query} onChangeText={value => { setQuery(value); setResults(null); setSelected(null); setSearchIsOffline(false); }} placeholder="What are you looking for?" placeholderTextColor={colors.muted} returnKeyType="search" onSubmitEditing={runSearch} />
         <Pressable style={styles.primary} disabled={busy || !query.trim()} onPress={runSearch}><Text style={styles.primaryText}>Search</Text></Pressable>
         {searchIsOffline && <Text style={styles.hint}>Offline results from {offlineLibrary.items.length} saved memories, including favourites. Connect for full search.</Text>}
@@ -532,7 +533,7 @@ export default function App() {
       </>}
 
       {tab === 'Settings' && <><Text style={styles.section}>Account</Text><Text style={styles.content}>{session.username}</Text><Text style={styles.meta}>{session.origin}</Text><Text style={styles.hint}>Project: {projects.find(p => p.id === session.projectId)?.name || 'Personal'}</Text>
-        <Pressable style={styles.secondary} disabled={busy || libraryLoading || !offlineLibrary.savedAt} onPress={() => Alert.alert('Clear offline library?', 'Remove saved copies and favourites for this project from this device? Memories on the server are unaffected.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => { void act(async () => { await clearOfflineLibrary(SecureStore, session); setOfflineLibrary({ items: [], savedAt: null }); setSelected(null); setResults(null); if (usingOffline) setMemories([]); }); } }])} accessibilityRole="button"><Text style={styles.link}>Clear this project’s offline copies</Text></Pressable>
+        <Pressable style={styles.secondary} disabled={busy || libraryLoading} onPress={() => Alert.alert('Clear offline project copies?', 'Remove saved memories, favourites and timeline events for this project from this device? Server data is unaffected.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => { void act(async () => { await clearOfflineLibrary(SecureStore, session); await clearOfflineTimeline(SecureStore, session); setOfflineLibrary({ items: [], savedAt: null }); setSelected(null); setResults(null); if (usingOffline) setMemories([]); }); } }])} accessibilityRole="button"><Text style={styles.link}>Clear project offline memories and timeline</Text></Pressable>
         <Pressable style={styles.secondary} onPress={signOut} disabled={busy}><Text style={styles.link}>Sign out and revoke session</Text></Pressable></>}
     </ScrollView>
     {busy && <ActivityIndicator style={styles.spinner} color={colors.accent} />}
