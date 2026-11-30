@@ -66,3 +66,48 @@ def test_photo_upload_rejects_nonimage_and_bad_image_before_storage(monkeypatch)
         with pytest.raises(HTTPException) as error:
             asyncio.run(documents.upload_photo(UploadFile(file=io.BytesIO(raw), filename=name), "test", None))
         assert error.value.status_code == 415
+
+
+def test_photo_endpoints_require_authenticated_document_scopes():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app, base_url="http://localhost")
+    assert client.get("/api/v1/documents/test-id/preview").status_code == 401
+    result = client.post(
+        "/api/v1/documents/photos",
+        files={"file": ("receipt.jpg", jpeg(), "image/jpeg")},
+    )
+    assert result.status_code == 401
+
+
+def test_preview_rejects_nonimage_metadata_and_disables_browser_caching(monkeypatch):
+    from starlette.requests import Request
+    from app import main
+
+    checked = []
+    monkeypatch.setattr(main, "require", lambda request, scope: checked.append(scope))
+    document = {"id": "photo-id", "filename": "receipt.jpg", "content_type": "image/jpeg", "object_key": "object"}
+    monkeypatch.setattr(main, "get_document", lambda _id: document)
+
+    class Object:
+        def stream(self, _chunk_size):
+            yield jpeg()
+        def close(self):
+            pass
+        def release_conn(self):
+            pass
+
+    monkeypatch.setattr(main, "minio_client", lambda: SimpleNamespace(get_object=lambda *_args: Object()))
+    request = Request({"type": "http", "method": "GET", "path": "/preview", "headers": []})
+    result = main.document_image_preview("photo-id", request)
+    assert checked == ["document:read"]
+    assert result.headers["content-type"] == "image/jpeg"
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["x-content-type-options"] == "nosniff"
+
+    document["filename"] = "danger.svg"
+    document["content_type"] = "image/svg+xml"
+    with pytest.raises(HTTPException) as error:
+        main.document_image_preview("photo-id", request)
+    assert error.value.status_code == 415
