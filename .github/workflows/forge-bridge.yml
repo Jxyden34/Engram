@@ -7,6 +7,12 @@ on:
     branches: [main]
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Exact 40-character release commit to promote"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -98,7 +104,7 @@ jobs:
 
   request-production-deploy:
     name: Confirmed GitHub release to Blackwall
-    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
+    if: ${{ (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -114,14 +120,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify release points to a commit on main
+      - name: Verify published release points to a green main commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
-          RELEASE_SHA="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            RELEASE_SHA="${{ inputs.release_sha }}"
+            [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            git cat-file -e "$RELEASE_SHA^{commit}" || {
+              git fetch origin "$RELEASE_SHA"
+              git cat-file -e "$RELEASE_SHA^{commit}"
+            }
+          else
+            RELEASE_SHA="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+          fi
           printf '%s' "$RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$'
           git merge-base --is-ancestor "$RELEASE_SHA" origin/main || {
             echo "Release is not based on the main branch" >&2
+            exit 1
+          }
+          # This workflow can be dispatched automatically by GitHub Actions.
+          # Require an actual published, stable release at the exact commit.
+          release_version="$(git show "$RELEASE_SHA:VERSION" | tr -d '\r\n')"
+          [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          release_tag="v$release_version"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag")"
+          jq -e --arg tag "$release_tag" '
+            .tag_name == $tag and .draft == false and .prerelease == false
+          ' <<< "$release_json" >/dev/null
+          tag_sha="$(git rev-parse --verify "refs/tags/$release_tag^{commit}")"
+          test "$tag_sha" = "$RELEASE_SHA" || {
+            echo "Published release tag does not resolve to requested commit." >&2
             exit 1
           }
           echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
