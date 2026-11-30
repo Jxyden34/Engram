@@ -4,7 +4,7 @@ import Topbar from "@/components/Topbar";
 import Modal from "@/components/Modal";
 import NetworkMap from "@/components/NetworkMap";
 import { api, dateText } from "@/lib/api";
-import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, filterGraph, layoutGraph, matchesEntity, timelineEventCounts } from "@/lib/graph";
+import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, graphClusters, filterGraph, layoutGraph, matchesEntity, timelineEventCounts } from "@/lib/graph";
 
 type Detail = Entity & {
   relations: { id: string; relation_type: string; from_name: string; to_name: string; confidence: number }[];
@@ -81,6 +81,7 @@ export default function KnowledgePage() {
   const positions = useMemo(() => layoutGraph(graph), [graph]);
   const visible = useMemo(() => filterGraph(graph, query, type, confidence, focus ? selectedId : ""), [graph, query, type, confidence, focus, selectedId]);
   const types = useMemo(() => [...new Set([...graph.nodes, ...entities].map(n => n.entity_type))].sort(), [graph, entities]);
+  const connectedGroups = useMemo(() => graphClusters(visible).filter(group => group.entityIds.length > 1), [visible]);
   const list = entities.filter(n => (!type || n.entity_type === type) && matchesEntity(n, query));
   const selected = (detail?.id === selectedId ? detail : null) || entities.find(n => n.id === selectedId) || graph.nodes.find(n => n.id === selectedId);
   const inMap = graph.nodes.some(n => n.id === selectedId);
@@ -145,6 +146,14 @@ export default function KnowledgePage() {
           <div className="networkEmpty"><span className="networkEmptyIcon" aria-hidden="true">◎</span><h3>{error && !loaded ? "Map unavailable" : graph.nodes.length ? "No entities match these filters" : "Your connections start here"}</h3><p>{error && !loaded ? "Retry loading the map above." : graph.nodes.length ? "Try a broader search or show all entity types." : "Enrich your memories to discover entities and their relationships, or add an entity yourself."}</p>{graph.nodes.length > 0 && <button className="ghostButton" onClick={resetFilters}>Clear filters</button>}</div>}
         {selectedId && <button className="ghostButton knowledgeMobileDetails" aria-controls="graph-inspector" onClick={() => document.getElementById("graph-inspector")?.focus()}>View entity details ↓</button>}
         <div className="knowledgeLegend">{[...new Set(visible.nodes.map(n => n.entity_type))].sort().map(t => <button key={t} className="knowledgeType" onClick={() => setType(type === t ? "" : t)} aria-pressed={type === t}><i style={{ background: entityColour(t) }} />{t}</button>)}<span className="meta">Larger dots = more linked memories</span></div>
+        <div className="knowledgeClusters" aria-label="Connected entity groups">
+          <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}><strong className="meta">Connected groups</strong><span className="meta">{connectedGroups.length} groups with 2+ entities, within this filtered project map</span></div>
+          <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 8 }}>
+            {connectedGroups.slice(0, 8).map(group => <button key={group.id} type="button" className="ghostButton" onClick={() => { setSelectedId(group.id); setFocus(true); setQuery(""); setType(""); }} aria-label={`Inspect ${group.label} group with ${group.entityIds.length} linked entities`}>{group.label} · {group.entityIds.length}</button>)}
+            {!connectedGroups.length && <span className="meta">No connected groups match the current filters.</span>}
+            {connectedGroups.length > 8 && <span className="meta">Showing 8 of {connectedGroups.length} groups</span>}
+          </div>
+        </div>
         <p className="knowledgeScope">Map shows up to {limit} of the most connected entities. Search covers the {entities.length} loaded directory entries; matching map entities include their direct neighbours. <button onClick={resetFilters}>Clear filters</button></p>
       </section>
       <aside id="graph-inspector" tabIndex={-1} className="panel knowledgeInspector" aria-label={selectedId ? "Entity details" : "Entity directory"}>
