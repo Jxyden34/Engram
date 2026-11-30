@@ -1,5 +1,20 @@
 # Engram Operations
 
+## Automated releases: Forgejo package-read token
+
+GitHub Actions verifies that both exact-SHA Forgejo container image tags exist before requesting Blackwall deployment. This uses a **separate read-only** credential from the token that dispatches production workflows.
+
+One-time setup:
+
+1. In Forgejo (`git.hindley.tech`), open your account **Settings → Applications → Generate New Token**. Create a personal access token with **`read:package`** only, using repository/organization access **All (public, private, and limited)** so the private `jxyden34` packages are visible. **Specific repositories** access tokens cannot grant package scopes. Use a dedicated token; do not reuse the registry's write token.
+2. In GitHub, open **Jxyden34/Engram → Settings → Secrets and variables → Actions**, then create repository secret **`FORGEJO_PACKAGE_READ_TOKEN`** with that value. A `production` environment secret with the same name also works.
+3. Ensure the existing separate secret **`FORGEJO_PROD_DISPATCH_TOKEN`** remains configured; it dispatches `forge-gitops` but no longer authenticates image metadata reads.
+4. After making this one-time change, the normal version-bump pipeline can verify images and deploy unattended. For an already published release that failed with HTTP 403, re-run the guarded promotion through GitHub Actions after the fix merges.
+
+HTTP **401/403** during package-readiness indicates missing/insufficient permissions or inaccessible private packages. HTTP **404** means the exact image version is not yet visible and is retried within the bounded wait. Never remove image verification or allow a forbidden request to count as readiness.
+
+---
+
 This document covers common operational checks for Engram v2.1.
 
 ---
