@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius} from './graph.ts';
+import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius,eventsForEntity,timelineEventCounts} from './graph.ts';
 const node=(id,type='concept',count=1)=>({id,name:id,entity_type:type,memory_count:count});
 const edge=(id,a,b,confidence=.95)=>({id,from_entity_id:a,to_entity_id:b,relation_type:'relates to',confidence});
 const graph={nodes:[node('alpha','project'),{...node('beta','server'),aliases:['homelab']},node('gamma','server'),node('isolated')],edges:[edge('a','alpha','beta'),edge('b','beta','gamma',.6),edge('broken','alpha','missing')]};
@@ -53,4 +53,19 @@ test('the maximum API sample stays separated and linked pairs are pulled togethe
  assert(closest>28,`closest nodes ${closest}`);
  const mean=edges.reduce((sum,e)=>{const a=positions.get(e.from_entity_id),b=positions.get(e.to_entity_id);return sum+Math.hypot(a.x-b.x,a.y-b.y)},0)/edges.length;
  assert(mean<150,`mean linked distance ${mean}`);
+});
+
+test('timeline overlay uses explicit project event links, not title substring guesses',()=>{
+ const nodes=[{...node('a'),name:'Blackwall',aliases:['Blackwall Host']},{...node('b'),name:'DarkMatter'}];
+ const events=[
+  {id:'direct',title:'Health check',event_type:'deployment',occurred_at:'2026-11-30T12:00:00Z',entities:[' Blackwall HOST '],source_memory_id:'memory-1'},
+  {id:'unrelated',title:'Blackwall appeared in an unrelated title',event_type:'note',entities:['DarkMatter']},
+  {id:'exact',title:'Host restarted',event_type:'incident',occurred_at:'2026-11-30T13:00:00Z',entities:['Blackwall']},
+  {id:'false-match',title:'Not the same machine',event_type:'note',entities:['Blackwall-Backup']},
+ ];
+ assert.deepEqual(eventsForEntity(events,nodes[0]).map(x=>x.id),['exact','direct']);
+ assert.deepEqual(eventsForEntity(events,nodes[1]).map(x=>x.id),['unrelated']);
+ assert.deepEqual([...timelineEventCounts(events,nodes)], [['a',2],['b',1]]);
+ assert.deepEqual(eventsForEntity(events,null),[]);
+ assert.deepEqual(eventsForEntity(events,nodes[0],1).map(x=>x.id),['exact']);
 });
