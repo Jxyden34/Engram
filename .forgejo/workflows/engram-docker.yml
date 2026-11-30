@@ -43,7 +43,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$BUILD_SHA"
 
       - name: Check Docker connection
-        run: docker info --format 'Docker engine: {{.ServerVersion}}'
+        run: |
+          docker info --format 'Docker engine: {{.ServerVersion}}'
 
       - name: Build Engram API
         run: docker build -t "engram-api:forge-$BUILD_SHA" ./backend
