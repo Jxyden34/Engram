@@ -1,0 +1,85 @@
+name: FORGE - GitHub to Calisto
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  request-build:
+    name: Build on Calisto after successful GitHub CI
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch exact commit to FORGE
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_DISPATCH_TOKEN }}
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$FORGEJO_TOKEN"
+          echo "$BUILD_SHA" | grep -Eq '^[0-9a-f]{40}$'
+
+          jq -nc --arg sha "$BUILD_SHA" \
+            '{ref:"main", inputs:{release_sha:$sha}}' > /tmp/forge-payload.json
+
+          curl --fail-with-body --silent --show-error \
+            --retry 3 \
+            -X POST \
+            -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/forge-payload.json \
+            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-Mirror/actions/workflows/engram-docker.yml/dispatches"
+
+          echo "Requested FORGE build for $BUILD_SHA"
+
+  request-production-deploy:
+    name: Deploy only after GitHub release confirmation
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout release and main history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release points to a main commit
+        run: |
+          set -euo pipefail
+          RELEASE_SHA="$(git rev-parse --verify "${GITHUB_REF}^{commit}")"
+          git merge-base --is-ancestor "$RELEASE_SHA" origin/main || {
+            echo "Release does not point to a commit on main" >&2
+            exit 1
+          }
+          echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
+          echo "Approved GitHub release commit: $RELEASE_SHA"
+
+      - name: Ask FORGE to deploy the already-published images
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$FORGEJO_TOKEN"
+          echo "$RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$'
+
+          jq -nc --arg sha "$RELEASE_SHA" \
+            '{ref:"main", inputs:{release_sha:$sha}}' > /tmp/forge-payload.json
+
+          curl --fail-with-body --silent --show-error \
+            --retry 3 \
+            -X POST \
+            -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/forge-payload.json \
+            "https://git.hindley.tech/api/v1/repos/jxyden34/forge-gitops/actions/workflows/engram-deploy.yml/dispatches"
+
+          echo "Submitted Blackwall deployment request for $RELEASE_SHA"
+          echo "Check forge-gitops Actions for the actual deployment result."
