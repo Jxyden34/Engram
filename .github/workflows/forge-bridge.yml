@@ -18,13 +18,21 @@ jobs:
     if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Join Tailscale for private FORGE API
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:engram-ci
       - name: Wait until Forgejo mirror contains the validated commit
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_BUILD_DISPATCH_TOKEN }}
+          FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
           BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           test -n "$FORGEJO_TOKEN"
+          [[ "$FORGEJO_BASE" =~ ^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000$ ]] || { echo "Set FORGEJO_TAILNET_URL to http://100.x.y.z:3000"; exit 1; }
           printf '%s' "$BUILD_SHA" | grep -Eq '^[0-9a-f]{40}$'
 
           # Forgejo pull mirroring may lag behind GitHub CI. Do not dispatch
@@ -38,7 +46,7 @@ jobs:
               --write-out '%{http_code}' \
               -H "Authorization: token $FORGEJO_TOKEN" \
               -H "Accept: application/json" \
-              "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/branches/main")
+              "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/branches/main")
 
             if [ "$http_code" != "200" ]; then
               echo "Forgejo mirror branch API returned HTTP $http_code." >&2
@@ -71,6 +79,7 @@ jobs:
       - name: Dispatch exact commit to FORGE
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_BUILD_DISPATCH_TOKEN }}
+          FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
           BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -82,7 +91,7 @@ jobs:
             -H "Authorization: token $FORGEJO_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @/tmp/forge-payload.json \
-            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/actions/workflows/engram-docker.yml/dispatches"
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/actions/workflows/engram-docker.yml/dispatches"
 
           echo "FORGE build requested for $BUILD_SHA"
           echo "The GitHub job confirms dispatch, not successful image publication."
@@ -93,6 +102,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Join Tailscale for private FORGE API
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:engram-ci
       - name: Checkout release with full Git history
         uses: actions/checkout@v4
         with:
@@ -128,38 +143,26 @@ jobs:
               exit 1
             }
 
-      - name: Wait for both release images in FORGE
+      - name: Verify private Forgejo API access
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}
+          FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
         run: |
           set -euo pipefail
           test -n "$FORGEJO_TOKEN"
-          printf '%s' "$FORGEJO_TOKEN" | \
-            docker login git.hindley.tech -u jxyden34 --password-stdin
-          trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
+          [[ "$FORGEJO_BASE" =~ ^http://100\.[0-9]+\.[0-9]+\.[0-9]+:3000$ ]] || { echo "Set FORGEJO_TAILNET_URL to http://100.x.y.z:3000"; exit 1; }
 
-          TAG="forge-$RELEASE_SHA"
-          REGISTRY="git.hindley.tech/jxyden34"
-          READY=false
+          curl --fail --silent --show-error --connect-timeout 5 --max-time 20 \
+            -H "Authorization: token $FORGEJO_TOKEN" \
+            -H "Accept: application/json" \
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/forge-gitops/branches/main" \
+            >/dev/null
 
-          for attempt in $(seq 1 45); do
-            if docker manifest inspect "$REGISTRY/engram-api:$TAG" >/dev/null 2>&1 \
-              && docker manifest inspect "$REGISTRY/engram-web:$TAG" >/dev/null 2>&1; then
-              READY=true
-              break
-            fi
-            echo "Waiting for FORGE API/web images for $RELEASE_SHA (attempt $attempt/45)"
-            sleep 20
-          done
-
-          [ "$READY" = true ] || {
-            echo "Images unavailable. Production was not requested." >&2
-            exit 1
-          }
-
+          echo "Private FORGE API reachable. Blackwall's deployment controller checks both images before changing production."
       - name: Request deployment through private forge-gitops
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_PROD_DISPATCH_TOKEN }}
+          FORGEJO_BASE: ${{ vars.FORGEJO_TAILNET_URL }}
         run: |
           set -euo pipefail
           jq -nc --arg sha "$RELEASE_SHA" \
@@ -170,7 +173,7 @@ jobs:
             -H "Authorization: token $FORGEJO_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @/tmp/forge-payload.json \
-            "https://git.hindley.tech/api/v1/repos/jxyden34/forge-gitops/actions/workflows/engram-deploy.yml/dispatches"
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/forge-gitops/actions/workflows/engram-deploy.yml/dispatches"
 
           echo "Blackwall deployment requested for approved GitHub release $RELEASE_SHA"
           echo "Confirm the final result in the private forge-gitops Actions run."
