@@ -607,7 +607,7 @@ auto_replication_due() {
   [ "$(( now - last_epoch ))" -ge "$due" ]
 }
 
-log "starting version=3.4.0"
+log "starting version=3.4.1"
 
 while true; do
   process_requests || log "queue processing failed"
