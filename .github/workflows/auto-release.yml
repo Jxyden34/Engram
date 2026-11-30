@@ -17,11 +17,18 @@ concurrency:
 
 jobs:
   prepare:
-    name: Prepare versioned draft after green CI
+    name: Draft only version-changing green main commits
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Resolve current main commit and enforce successful CI
+      - name: Checkout current main with history
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate version bump and successful CI
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -30,31 +37,43 @@ jobs:
         run: |
           set -euo pipefail
           main_sha="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
-          [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          test "$(git rev-parse HEAD)" = "$main_sha" || { echo "Main changed while checking release; retry later." >&2; exit 1; }
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$TRIGGER_SHA" != "$main_sha" ]; then
-            echo "CI was for an older main commit; no draft created."
+            echo "Skipping stale CI run; a newer commit is already on main."
             exit 0
           fi
 
-          # Even manual backfills must use a successful CI push on the exact main commit.
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$main_sha&event=push&per_page=50" \
-            | jq -e --arg sha "$main_sha" \
+          # Only release commits that actually changed VERSION. Manual runs
+          # backfill the most recent VERSION change, not unrelated workflow edits.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            release_sha="$(git log -1 --format=%H -- VERSION)"
+          else
+            release_sha="$main_sha"
+            if git diff --quiet "$release_sha^" "$release_sha" -- VERSION; then
+              echo "VERSION was unchanged by this CI commit; no release needed."
+              exit 0
+            fi
+          fi
+          [[ "$release_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git merge-base --is-ancestor "$release_sha" "$main_sha"
+          version="$(tr -d '\r\n' < VERSION)"
+          previous="$(git show "$release_sha^:VERSION" | tr -d '\r\n')"
+          changed_to="$(git show "$release_sha:VERSION" | tr -d '\r\n')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid stable VERSION." >&2; exit 1; }
+          test "$changed_to" = "$version" || { echo "Current version differs from latest version bump." >&2; exit 1; }
+          test "$previous" != "$version" || { echo "Not a version change." >&2; exit 1; }
+
+          # Verify successful CI for the exact release commit. Do not rely
+          # only on the triggering workflow event or a successful PR run.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$release_sha&event=push&per_page=50" \
+            | jq -e --arg sha "$release_sha" \
               '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | length > 0' \
-            >/dev/null || {
-              echo "No successful main push CI for $main_sha; refusing release." >&2
-              exit 1
-            }
-
-          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$main_sha" --jq '.content' | base64 --decode | tr -d '\r\n')"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo "VERSION must contain a stable major.minor.patch version." >&2
-            exit 1
-          }
-          echo "sha=$main_sha" >> "$GITHUB_OUTPUT"
+            >/dev/null || { echo "Successful main push CI missing for $release_sha." >&2; exit 1; }
+          echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Validated main $main_sha, version v$version, and successful CI."
+          echo "Verified version bump $previous -> $version at $release_sha with green CI."
 
-      - name: Create draft only if version has not been tagged
+      - name: Create draft without publishing
         if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,13 +81,13 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          # Never rewrite an existing release or move an existing tag.
+          # Do not overwrite releases, move tags or mutate production.
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "$RELEASE_TAG already has a release; skipping."
+            echo "Release $RELEASE_TAG already exists; skipping."
             exit 0
           fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Tag $RELEASE_TAG already exists without a release. Manual review required." >&2
+            echo "Existing tag $RELEASE_TAG has no release; manual review required." >&2
             exit 1
           fi
           gh release create "$RELEASE_TAG" \
@@ -76,5 +95,5 @@ jobs:
             --target "$RELEASE_SHA" \
             --draft --generate-notes \
             --title "Engram $RELEASE_TAG"
-          echo "Created draft $RELEASE_TAG for $RELEASE_SHA."
-          echo "Publishing remains a deliberate production approval step."
+          echo "Drafted $RELEASE_TAG at version-change commit $RELEASE_SHA."
+          echo "Production still requires a human Publish release action."
