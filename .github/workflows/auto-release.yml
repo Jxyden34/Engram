@@ -46,7 +46,7 @@ jobs:
           # Only release commits that actually changed VERSION. Manual runs
           # backfill the most recent VERSION change, not unrelated workflow edits.
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            release_sha="$(git log -1 --format=%H -- VERSION)"
+            release_sha="$(git log --first-parent -1 --format=%H -- VERSION)"
           else
             release_sha="$main_sha"
             if git diff --quiet "$release_sha^" "$release_sha" -- VERSION; then
