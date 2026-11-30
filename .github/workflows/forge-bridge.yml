@@ -31,10 +31,23 @@ jobs:
           # while the mirror still has the older Docker workflow definition.
           MIRROR_READY=false
           for attempt in $(seq 1 60); do
-            current=$(curl --fail-with-body --silent --show-error \
-              --retry 2 -H "Authorization: token $FORGEJO_TOKEN" \
-              "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-Mirror/branches/main" \
-              | jq -r '.commit.id // empty') || current=""
+            # Report HTTP errors without parsing an HTML/403 error page as JSON.
+            http_code=$(curl --silent --show-error \
+              --output /tmp/forge-branch-response \
+              --write-out '%{http_code}' \
+              -H "Authorization: token $FORGEJO_TOKEN" \
+              -H "Accept: application/json" \
+              "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/branches/main")
+
+            if [ "$http_code" != "200" ]; then
+              echo "Forgejo mirror branch API returned HTTP $http_code. Check token scope, repository access and WAF/proxy rules." >&2
+              exit 1
+            fi
+
+            current=$(jq -er '.commit.id' /tmp/forge-branch-response) || {
+              echo "Forgejo returned an unexpected branch response" >&2
+              exit 1
+            }
 
             if [ "$current" = "$BUILD_SHA" ]; then
               MIRROR_READY=true
@@ -63,7 +76,7 @@ jobs:
             -H "Authorization: token $FORGEJO_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @/tmp/forge-payload.json \
-            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-Mirror/actions/workflows/engram-docker.yml/dispatches"
+            "https://git.hindley.tech/api/v1/repos/jxyden34/Engram-git-mirror/actions/workflows/engram-docker.yml/dispatches"
 
           echo "FORGE build requested for $BUILD_SHA"
           echo "The GitHub job confirms dispatch, not successful image publication."
