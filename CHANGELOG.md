@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.3 — 2026-11-30
+
+- Add a one-click **Copy version** action to the Health & about page, using the live API version when available and the web version otherwise.
+- Synchronize release metadata for the automatic GitHub-to-FORGE-to-Blackwall deployment smoke test.
+- No database migration or application data changes.
+
 ## 3.2.2 — 2026-11-30
 
 - Add read-only `uptime_seconds` to `/health` for operational restart checks.
