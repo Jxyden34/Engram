@@ -251,3 +251,8 @@ Back up PostgreSQL and source storage before upgrading. Apply
 The migration adds notification tables and project policies. Notification receipts
 track each administrator independently. Previous server images can run with the
 new tables present. Keep the previous image tags and Compose files for rollback.
+
+
+## v3.2.3
+
+Small read-only UI release: the Health & about installation panel now has a **Copy version** button. The button copies the running server version when available, otherwise the web version. No database migration is required. Check that the API reports `3.2.3`, the web displays `v3.2.3`, and the FORGE deployment controller completed a healthy update to Blackwall.
