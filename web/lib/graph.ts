@@ -124,3 +124,38 @@ export function timelineEventCounts(events: GraphEvent[], entities: Entity[]): M
   }
   return result;
 }
+
+/** A connected group is inferred solely from explicitly stored graph edges.
+ * This operates on the already project-scoped and filtered API sample.
+ */
+export type GraphCluster = { id: string; entityIds: string[]; label: string; edgeCount: number };
+export function graphClusters(graph: Graph): GraphCluster[] {
+  const nodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
+  const parent = new Map(nodes.map(node => [node.id, node.id]));
+  const root = (id: string): string => {
+    let current = id;
+    while (parent.get(current) !== current) current = parent.get(current)!;
+    return current;
+  };
+  for (const edge of graph.edges) {
+    if (!parent.has(edge.from_entity_id) || !parent.has(edge.to_entity_id)) continue;
+    const left = root(edge.from_entity_id), right = root(edge.to_entity_id);
+    if (left !== right) parent.set(right, left);
+  }
+  const grouped = new Map<string, Entity[]>();
+  for (const node of nodes) {
+    const id = root(node.id);
+    grouped.set(id, [...(grouped.get(id) || []), node]);
+  }
+  return [...grouped.values()].map(members => {
+    const ids = new Set(members.map(node => node.id));
+    const leader = [...members].sort((a, b) =>
+      b.memory_count - a.memory_count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0];
+    return {
+      id: leader.id,
+      entityIds: members.map(node => node.id),
+      label: leader.name,
+      edgeCount: graph.edges.filter(edge => ids.has(edge.from_entity_id) && ids.has(edge.to_entity_id)).length,
+    };
+  }).sort((a, b) => b.entityIds.length - a.entityIds.length || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+}
