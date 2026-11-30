@@ -2,6 +2,19 @@
 
 This repository has a GitHub-to-Forgejo bridge in `.github/workflows/forge-bridge.yml`.
 
+## Private Tailscale path (replaces public Cloudflare API access)
+
+GitHub-hosted runners were getting a Cloudflare Bot Fight Mode browser challenge (HTTP 403 with `cf-mitigated: challenge`) on the public Forgejo API. The bridge now connects ephemeral GitHub runners to a **dedicated Tailscale node on the Forgejo VM itself**, then calls its private API directly. Do not disable Cloudflare protection or publicly expose port 3000.
+
+1. On the KVM Forgejo guest (`192.168.122.127`, not Blackwall's hypervisor), install Tailscale, run `sudo tailscale up`, and record `tailscale ip -4` (a `100.x.y.z` tailnet IP). Check `curl http://100.x.y.z:3000/api/v1/version` returns Forgejo JSON, even if it requires authentication.
+2. In Tailscale's Access Controls, configure a dedicated `tag:engram-ci`, owned by tailnet admins. Allow that tag access **only to the Forgejo VM on TCP/3000**. Check the rest of the tailnet policy; broad allow-all ACLs would override the intended isolation. Do not grant the CI tag access to Blackwall, Calisto SSH, or other services.
+3. In Tailscale Admin → Settings → OAuth clients, create a client with writable `auth_keys` scope allowed to create nodes tagged `tag:engram-ci`. Store the OAuth client ID and client secret as GitHub repository Actions secrets `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET`. Never commit or paste the secret.
+4. In GitHub → Engram → Settings → Secrets and variables → Actions → Variables, add a **repository variable** `FORGEJO_TAILNET_URL` with value `http://100.x.y.z:3000` (replace with Forgejo VM's actual Tailscale IPv4 address). This is private network metadata, not a secret.
+5. Keep `FORGEJO_BUILD_DISPATCH_TOKEN` as a GitHub repository secret with access to `Engram-git-mirror` and `FORGEJO_PROD_DISPATCH_TOKEN` as a GitHub `production` environment secret for `forge-gitops` dispatch. Verify the latter's access.
+6. Merge this change only after the guest is joined, the tag ACL is restricted, and the GitHub secrets/variable are configured. A successful main push CI should join Tailscale, check the mirrored SHA over the private API, and trigger a build on Calisto.
+7. The GitHub release job no longer checks public Forgejo container-registry manifests from a GitHub-hosted runner, because that public hostname is Cloudflare-challenged. Instead it checks private Forgejo API access and dispatches the private `forge-gitops` job. The Blackwall controller's `check` operation verifies both images **before** stopping any containers. A missing image safely fails the deployment request.
+
+The hop from GitHub to the Forgejo VM is encrypted by Tailscale; inside the VM the Forgejo API is reachable at `http://100.x.y.z:3000`. The API continues to require a Forgejo token. GitHub Actions' temporary tailnet node leaves when each job ends. A dispatch is still not proof of a successful Blackwall deployment.
 ## Events
 
 - **Push to main**: the existing GitHub `CI` workflow runs. Only a successful **push** run triggers the bridge. The bridge waits until `Engram-Mirror` has the same commit, then dispatches `engram-docker.yml` with the full 40-character SHA.
