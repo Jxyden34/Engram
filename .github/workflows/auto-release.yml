@@ -107,6 +107,42 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --ref "$RELEASE_TAG"
           echo "Installer build requested for the exact version tag."
+          # Wait for the sibling FORGE build-dispatch workflow triggered by
+          # the *same* successful main CI run. This avoids racing production
+          # promotion against the automatic image-build handoff.
+          # The production bridge then waits for BOTH exact-SHA images.
+          build_ready=false
+          for attempt in $(seq 1 80); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/forge-bridge.yml/runs?event=workflow_run&head_sha=$RELEASE_SHA&per_page=30")"
+            build_run_id="$(jq -r --arg sha "$RELEASE_SHA" '
+              [.workflow_runs[] | select(.event == "workflow_run" and .head_sha == $sha)]
+              | sort_by(.created_at, .id) | last | .id // empty
+            ' <<< "$runs")"
+            if [ -n "$build_run_id" ]; then
+              jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$build_run_id/jobs?per_page=100")"
+              build_status="$(jq -r '
+                [.jobs[] | select(.name == "Build images after successful GitHub CI")]
+                | first | .conclusion // empty
+              ' <<< "$jobs")"
+              case "$build_status" in
+                success)
+                  echo "FORGE build handoff succeeded in GitHub run $build_run_id."
+                  build_ready=true
+                  break
+                  ;;
+                failure|cancelled|timed_out|skipped|action_required)
+                  echo "FORGE build handoff failed ($build_status) in run $build_run_id; production blocked." >&2
+                  exit 1
+                  ;;
+              esac
+            fi
+            echo "Waiting for exact-SHA FORGE build handoff ($attempt/80)"
+            if [ "$attempt" -lt 80 ]; then sleep 15; fi
+          done
+          [ "$build_ready" = true ] || {
+            echo "FORGE build handoff timed out. Production was NOT dispatched." >&2
+            exit 1
+          }
           # GITHUB_TOKEN-created release events do not launch other Actions.
           # Dispatch the guarded bridge explicitly. It independently verifies
           # the published release, CI and immutable tag before production.
