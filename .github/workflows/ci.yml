@@ -26,6 +26,8 @@ jobs:
         run: python3 scripts/test-dr-monitor.py
       - name: Test local deployment snapshot safety
         run: python3 -m unittest discover -s scripts -p 'test_deployment_snapshot.py'
+      - name: Verify deterministic release manifest and checkout security
+        run: python3 -m unittest discover -s scripts -p 'test_release_source_manifest.py'
       - name: Validate isolated staging scripts and Compose
         run: |
           set -euo pipefail
