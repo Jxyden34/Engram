@@ -38,17 +38,14 @@ jobs:
           docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}'
           docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}'
 
-      - name: Install pinned Trivy scanner
-        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
-        with:
-          version: v0.68.2
-          cache: true
-
       - name: Scan API image for critical vulnerabilities
         continue-on-error: true
         run: |
           set -euo pipefail
-          trivy image --format sarif --output trivy-api.sarif \
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            aquasec/trivy:0.68.2 image --format sarif --output trivy-api.sarif \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
             "$IMAGE_PREFIX-api:$IMAGE_SHA"
 
@@ -56,7 +53,10 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          trivy image --format sarif --output trivy-web.sarif \
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            aquasec/trivy:0.68.2 image --format sarif --output trivy-web.sarif \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
             "$IMAGE_PREFIX-web:$IMAGE_SHA"
 
