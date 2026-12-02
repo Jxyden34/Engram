@@ -74,6 +74,21 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "Verified version bump $previous -> $version at $release_sha with green CI."
 
+      - name: Generate source manifest for the exact release SHA
+        if: steps.version.outputs.tag != ''
+        env:
+          RELEASE_SHA: ${{ steps.version.outputs.sha }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          worktree="$RUNNER_TEMP/engram-manifest-source"
+          git worktree add --detach "$worktree" "$RELEASE_SHA"
+          python3 scripts/release_source_manifest.py \
+            --root "$worktree" \
+            --sha "$RELEASE_SHA" \
+            --tag "$RELEASE_TAG" \
+            --output "$RUNNER_TEMP/engram-release-inputs-$RELEASE_TAG.json"
+
       - name: Publish validated release and request production deployment
         if: steps.version.outputs.tag != ''
         env:
@@ -82,9 +97,17 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          # Never overwrite or republish an existing release or move a tag.
+          # A released version is immutable. Missing input manifests may be
+          # added on explicit retry, but existing assets are never overwritten.
+          manifest="$RUNNER_TEMP/engram-release-inputs-$RELEASE_TAG.json"
+          test -s "$manifest" || { echo "Release input manifest missing" >&2; exit 1; }
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists; skipping."
+            asset="$(basename "$manifest")"
+            if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              gh release upload "$RELEASE_TAG" "$manifest" --repo "$GITHUB_REPOSITORY"
+              echo "Backfilled exact-SHA source manifest for existing $RELEASE_TAG."
+            fi
+            echo "Release $RELEASE_TAG already exists; no republish or deploy request."
             exit 0
           fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
@@ -99,7 +122,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
             --verify-tag --generate-notes \
-            --title "Engram $RELEASE_TAG"
+            --title "Engram $RELEASE_TAG" \
+            "$manifest"
           echo "Published $RELEASE_TAG at version-change commit $RELEASE_SHA."
           # GITHUB_TOKEN-created tag push events do not launch other Actions.
           # Explicit workflow_dispatch is permitted, ensuring installer CI runs.

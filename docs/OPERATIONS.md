@@ -1,5 +1,15 @@
 # Engram Operations
 
+## Source-input provenance for automatic releases
+
+Each new **published GitHub release** now includes an `engram-release-inputs-vX.Y.Z.json` asset generated from the exact green release commit. The file records that immutable 40-character commit, release version, and SHA-256 plus size for every tracked source file. The automated release fails before production dispatch if that manifest cannot be generated and attached. Re-running an existing release can add a missing manifest but will not replace an existing asset, republish the tag, or trigger duplicate production deployment.
+
+The generator is `scripts/release_source_manifest.py`, and its clean-checkout, tag/version and source-boundary checks are covered by CI. To verify a release input manifest, compare its `release_commit` with the verified release tag target, and hash a clean checkout of that exact commit. The listed hashes describe **source inputs only**. They are **not a software bill of materials, registry image digests, an image signature, or a verified deployment**, and cannot by themselves prove what a private FORGE runner built.
+
+Remaining release-security gates are tracked in [issue #176](https://github.com/Jxyden34/Engram/issues/176): add release/image SBOMs and attestations, capture immutable registry digests, audit private deployment secrets and Tailscale roles, review the `production` environment, and require security checks in the protected-main ruleset. Never treat a successful GitHub build dispatch as private deployment success.
+
+---
+
 ## Automated releases: Forgejo package-read token
 
 GitHub Actions verifies that both exact-SHA Forgejo container image tags exist before requesting Blackwall deployment. This uses a **separate read-only** credential from the token that dispatches production workflows.
