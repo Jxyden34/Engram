@@ -1,5 +1,5 @@
 diff --git a/dist/commonjs/walker.js b/dist/commonjs/walker.js
-index a3ac9574bd733e70705185a1b303cc677b52039b..5dd05a53de8628f7ec4eb0f761c1b03b86a8e92e 100644
+index a3ac957..5dd05a5 100644
 --- a/dist/commonjs/walker.js
 +++ b/dist/commonjs/walker.js
 @@ -90,13 +90,13 @@ class GlobUtil {
@@ -190,7 +190,7 @@ index a3ac9574bd733e70705185a1b303cc677b52039b..5dd05a53de8628f7ec4eb0f761c1b03b
              this.path.lstatSync();
          }
 diff --git a/dist/esm/walker.js b/dist/esm/walker.js
-index e9da55d389d280729e98e4b4467ac1d409ed6003..51e35c07ea542e27c7687cda9200d3bd70348b5b 100644
+index e9da55d..51e35c0 100644
 --- a/dist/esm/walker.js
 +++ b/dist/esm/walker.js
 @@ -87,13 +87,13 @@ export class GlobUtil {
@@ -381,7 +381,7 @@ index e9da55d389d280729e98e4b4467ac1d409ed6003..51e35c07ea542e27c7687cda9200d3bd
              this.path.lstatSync();
          }
 diff --git a/package.json b/package.json
-index ef42b73f6df4636f09dfc7d4ea38acb595e0c2e6..565336805fc5fad37b95f793cee029f28701860b 100644
+index 1e5ab2f..c1bca43 100644
 --- a/package.json
 +++ b/package.json
 @@ -12,17 +12,17 @@
