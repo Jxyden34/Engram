@@ -105,19 +105,29 @@ export type GraphEvent = {
 const canonicalEntityName = (value: string) =>
   value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
-export function eventsForEntity(events: GraphEvent[], entity: Entity | null | undefined, limit = 25): GraphEvent[] {
+export const GRAPH_TIMELINE_SAMPLE_LIMIT = 200;
+const TIMELINE_PAGE_SIZE = 15;
+
+export function eventsForEntity(events: GraphEvent[], entity: Entity | null | undefined): GraphEvent[] {
   if (!entity) return [];
   const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
   return events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name))))
-    .sort((a, b) => (b.occurred_at || '').localeCompare(a.occurred_at || '') || a.id.localeCompare(b.id))
-    .slice(0, Math.min(Math.max(0, limit), 50));
+    .sort((a, b) => (b.occurred_at || '').localeCompare(a.occurred_at || '') || a.id.localeCompare(b.id));
+}
+
+export function timelineEventPage(events: GraphEvent[], requestedPage: number) {
+  const total = events.length;
+  const pageCount = Math.ceil(total / TIMELINE_PAGE_SIZE);
+  const page = Math.max(0, Math.min(Math.trunc(requestedPage) || 0, pageCount - 1));
+  const start = page * TIMELINE_PAGE_SIZE;
+  const end = Math.min(start + TIMELINE_PAGE_SIZE, total);
+  return { events: events.slice(start, end), page, pageCount, total, first: total ? start + 1 : 0, last: end };
 }
 
 export function timelineEventCounts(events: GraphEvent[], entities: Entity[]): Map<string, number> {
   const result = new Map<string, number>();
   for (const entity of entities) {
-    // The marker is a true count across the bounded 200-event API response,
-    // not just the maximum 50 entries returned by the inspector helper.
+    // Match every linked event in the same bounded sample as the inspector.
     const names = new Set([entity.name, ...(entity.aliases || [])].map(canonicalEntityName).filter(Boolean));
     const count = events.filter(event => (event.entities || []).some(name => typeof name === 'string' && names.has(canonicalEntityName(name)))).length;
     if (count) result.set(entity.id, count);
