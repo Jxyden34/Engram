@@ -1,7 +1,15 @@
 overrides:
   'shell-quote@>=1.8.4 <1.11.0': 1.12.0
   'source-map-js@<1.2.2': 1.2.2
-  'node-forge@<1.4.2': 1.4.2
+  # Keep transitive Expo/Metro dependencies on advisory-fixed versions.
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'glob@<=14.0.5': 14.0.6
+  # GitHub's affected range includes Expo fingerprint's minimatch 10.x.
+  'minimatch@>=7.0.0 <11.0.8': 11.0.8
+  'node-forge@<=1.4.3': 1.4.4
+  'terser@>=5.0.0 <5.51.3': 5.51.3
+  'ws@>=7.0.0 <7.5.14': 7.5.14
+  'ws@>=8.0.0 <8.23.0': 8.23.0
 
 minimumReleaseAgeExclude:
   - expo-constants@57.0.20 || 57.0.21
@@ -24,6 +32,4 @@ minimumReleaseAgeExclude:
 
 patchedDependencies:
   braces@3.0.3: patches/braces@3.0.3.patch
-  glob@14.0.3: patches/glob@14.0.3.patch
-  minimatch@10.2.6: patches/minimatch@10.2.6.patch
-  minimatch@11.0.4: patches/minimatch@11.0.4.patch
+  glob@14.0.6: patches/glob@14.0.6.patch
