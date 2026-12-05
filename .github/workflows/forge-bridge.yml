@@ -52,7 +52,7 @@ jobs:
               --write-out '%{http_code}' \
               -H "Authorization: token $FORGEJO_TOKEN" \
               -H "Accept: application/json" \
-              "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/branches/main")
+              "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-Local-Builder/branches/main")
 
             if [ "$http_code" != "200" ]; then
               echo "Forgejo mirror branch API returned HTTP $http_code." >&2
@@ -97,7 +97,7 @@ jobs:
             -H "Authorization: token $FORGEJO_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @/tmp/forge-payload.json \
-            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/actions/workflows/engram-docker.yml/dispatches"
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-Local-Builder/actions/workflows/engram-docker.yml/dispatches"
 
           echo "FORGE build requested for $BUILD_SHA"
           echo "The GitHub job confirms dispatch, not successful image publication."
@@ -191,7 +191,7 @@ jobs:
             --connect-timeout 5 --max-time 20 \
             -H "Authorization: token $FORGEJO_STAGING_READ_TOKEN" \
             -H "Accept: application/json" \
-            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-git-mirror/statuses/$RELEASE_SHA?sort=recentupdate&limit=100" \
+            "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-Local-Builder/statuses/$RELEASE_SHA?sort=recentupdate&limit=100" \
             > /tmp/staging-statuses.json
           jq -e '
             [ .[] | select(.context == "engram/staging") ] |
