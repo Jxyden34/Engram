@@ -4,12 +4,37 @@ import Topbar from "@/components/Topbar";
 import Modal from "@/components/Modal";
 import NetworkMap from "@/components/NetworkMap";
 import { api, dateText } from "@/lib/api";
-import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, graphClusters, filterGraph, layoutGraph, matchesEntity, timelineEventCounts } from "@/lib/graph";
+import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, graphClusters, filterGraph, layoutGraph, matchesEntity, timelineEventCounts, timelineEventPage, GRAPH_TIMELINE_SAMPLE_LIMIT } from "@/lib/graph";
 
 type Detail = Entity & {
   relations: { id: string; relation_type: string; from_name: string; to_name: string; confidence: number }[];
   memories: { id: string; title: string; memory_type: string; importance: number }[];
 };
+
+function TimelineEventList({ events }: { events: GraphEvent[] }) {
+  const [requestedPage, setRequestedPage] = useState(0);
+  const { events: rows, page, pageCount, total, first, last } = timelineEventPage(events, requestedPage);
+
+  if (!total) return <p className="meta">No events explicitly linked to this entity in the current project sample.</p>;
+
+  return <>
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <p className="meta" role="status">Showing {first}–{last} of {total} linked events.</p>
+      {pageCount > 1 && <div className="row" role="group" aria-label="Timeline event pages">
+        <button type="button" className="ghostButton" aria-controls="graph-timeline-results" disabled={page === 0} onClick={() => setRequestedPage(page - 1)}>Previous</button>
+        <button type="button" className="ghostButton" aria-controls="graph-timeline-results" disabled={page === pageCount - 1} onClick={() => setRequestedPage(page + 1)}>Next</button>
+      </div>}
+    </div>
+    <div id="graph-timeline-results">
+      {rows.map(event => <article className="knowledgeTimelineEvent" key={event.id}>
+        <span className="meta">{event.occurred_at ? dateText(event.occurred_at) : "Date unknown"} · {event.event_type.replaceAll("_", " ")}</span>
+        <strong>{event.title}</strong>
+        {event.description && <p className="meta">{event.description}</p>}
+        {event.source_memory_id && <a className="ghostButton" href={'/memories/' + encodeURIComponent(event.source_memory_id)}>Open source memory</a>}
+      </article>)}
+    </div>
+  </>;
+}
 
 export default function KnowledgePage() {
   const [graph, setGraph] = useState<Graph>({ nodes: [], edges: [] });
@@ -71,7 +96,7 @@ export default function KnowledgePage() {
     const controller = new AbortController();
     setTimelineEvents([]); setTimelineError(""); setTimelineLoading(true);
     // Same authenticated, project-scoped API as the native companion Timeline.
-    api<GraphEvent[]>("/api/v1/timeline/events?limit=200", { signal: controller.signal })
+    api<GraphEvent[]>("/api/v1/timeline/events?limit=" + GRAPH_TIMELINE_SAMPLE_LIMIT, { signal: controller.signal })
       .then(rows => { if (!controller.signal.aborted) setTimelineEvents(rows); })
       .catch(error => { if (!controller.signal.aborted) setTimelineError(String(error.message || error)); })
       .finally(() => { if (!controller.signal.aborted) setTimelineLoading(false); });
@@ -173,14 +198,10 @@ export default function KnowledgePage() {
                 <h3>Timeline connections</h3>
                 {timelineLoading && <p role="status" className="meta">Loading project events…</p>}
                 {!!timelineError && <div className="errorBox" role="alert">Timeline unavailable: {timelineError} <button className="ghostButton" onClick={() => setRevision(v => v + 1)}>Retry</button></div>}
-                {!timelineLoading && !timelineError && !selectedTimeline.length && <p className="meta">No events explicitly linked to this entity in the current project sample.</p>}
-                {!timelineLoading && !timelineError && selectedTimeline.slice(0, 15).map(event => <article className="knowledgeTimelineEvent" key={event.id}>
-                  <span className="meta">{event.occurred_at ? dateText(event.occurred_at) : "Date unknown"} · {event.event_type.replaceAll("_", " ")}</span>
-                  <strong>{event.title}</strong>
-                  {event.description && <p className="meta">{event.description}</p>}
-                  {event.source_memory_id && <a className="ghostButton" href={`/memories/${encodeURIComponent(event.source_memory_id)}`}>Open source memory</a>}
-                </article>)}
-                {selectedTimeline.length > 15 && <p className="meta">Showing 15 of {selectedTimeline.length} linked events.</p>}
+                {!timelineLoading && !timelineError && <>
+                  <p className="meta">This overlay checks up to {GRAPH_TIMELINE_SAMPLE_LIMIT} project events; it is not the full timeline.</p>
+                  <TimelineEventList key={selectedId + ":" + revision} events={selectedTimeline} />
+                </>}
               </section>}
               <h3>Linked memories</h3>{!detail.memories.length && <p className="meta">No linked memories yet.</p>}
               {detail.memories.map(m => <a className="entityMemory" href={`/memories/${m.id}`} key={m.id}><strong>{m.title}</strong><span>{m.memory_type} · {m.importance}/10</span></a>)}
