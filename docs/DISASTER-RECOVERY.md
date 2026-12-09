@@ -287,17 +287,26 @@ verified pgvector, and found all 3,858 referenced objects. The monitor reported
 25 seconds and removed its temporary database. Test ID:
 `ca166514-be11-4537-8518-6894426ba1a5`.
 
-The two encrypted files on DarkMatter matched the SHA-256 values recorded by
-Blackwall. The existing independently held recovery key failed to decrypt the
-current database archive. This exercise proved the production backup pair and
-off-site copy integrity. Independent off-site restore remains open.
+Both encrypted files on DarkMatter matched Blackwall's recorded SHA-256 values.
+The first attempt found that the separately held key was stale. The current key
+was placed in a private, operator-only recovery directory outside the backup
+account and verified against both files before the drill.
 
-The older snapshot was about 19 hours and 13 minutes old at the start of the
-drill. Use the older timestamp in each database/object pair to report observed
-backup age against your recovery point objective (RPO). The 25 seconds applies
-to the monitor's restore only. Measure clean-host recovery time (RTO) separately,
-including obtaining the archives and key, provisioning services, and verifying
-restored data.
+At 18:20:15 UTC, the drill used the off-site files and the separately held key
+to restore into fresh PostgreSQL and Silo containers on DarkMatter. Both ran
+without a network or published ports. PostgreSQL restored 937 memories and
+3,858 documents, and pgvector loaded. All 3,858 objects were written to the
+new S3 bucket and read back. Their SHA-256 hashes matched both the object archive
+and the restored document records, with zero missing or unexpected objects.
+The test ended at 18:20:50 UTC. Both containers and the temporary memory-backed
+workspace were removed.
+
+The older backup timestamp was about 19 hours and 18 minutes before the drill,
+which is the observed recovery point for this pair. The measured restore time
+was 35 seconds from checksum verification through validated object readback
+with the images, archives and key already on the recovery host. Record artifact
+retrieval, key retrieval and image provisioning separately when measuring a
+full outage recovery against your recovery time objective (RTO).
 
 #### Independent restore checklist
 
@@ -311,9 +320,13 @@ restored data.
    `umask 077`. For each file, use
    `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$archive" -out "$output" -pass file:"$key_file"`.
    Keep the key and any decrypted files out of command output and shared paths.
+   Update recovery custody when the key changes and retain older keys while
+   their encrypted backups are retained.
 3. Start an empty PostgreSQL instance with the production major version and
    pgvector. Start an empty S3-compatible object store. Use disposable storage,
-   an isolated network, and no published ports. Restore the dump into the
+   an isolated network, and no published ports. Run tools that write into the
+   host workspace as the operator account so cleanup can remove their output.
+   Restore the dump into the
    empty database with
    `pg_restore --no-owner --no-privileges --exit-on-error --dbname="$restore_db" "$dump"`.
    Extract the trusted object archive in the private workspace and mirror its
