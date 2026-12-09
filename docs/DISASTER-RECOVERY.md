@@ -277,3 +277,53 @@ had matching files in the restored object archive.
 
 This provides tested recovery evidence for the complete Engram data path,
 rather than relying only on the existence of backup files.
+
+### 2026-12-09 recovery check
+
+The production monitor on Blackwall restored the encrypted PostgreSQL and
+object snapshots from approximately 23:02 UTC on 8 December. The 9 December
+test passed at 18:14:57 UTC. It restored 937 memories and 3,858 documents,
+verified pgvector, and found all 3,858 referenced objects. The monitor reported
+25 seconds and removed its temporary database. Test ID:
+`ca166514-be11-4537-8518-6894426ba1a5`.
+
+The two encrypted files on DarkMatter matched the SHA-256 values recorded by
+Blackwall. The existing independently held recovery key failed to decrypt the
+current database archive. This exercise proved the production backup pair and
+off-site copy integrity. Independent off-site restore remains open.
+
+The older snapshot was about 19 hours and 13 minutes old at the start of the
+drill. Use the older timestamp in each database/object pair to report observed
+backup age against your recovery point objective (RPO). The 25 seconds applies
+to the monitor's restore only. Measure clean-host recovery time (RTO) separately,
+including obtaining the archives and key, provisioning services, and verifying
+restored data.
+
+#### Independent restore checklist
+
+1. From the off-site host or a separate recovery machine, select a matched pair
+   of encrypted database and object archives. Compare both files with the
+   trusted hashes for those snapshots. Record timestamps and digests alongside
+   the drill results.
+2. Retrieve the corresponding decryption key from its separate recovery store.
+   Do not copy it from the running server during the drill. Make a private
+   temporary workspace on encrypted or memory-backed storage and use
+   `umask 077`. For each file, use
+   `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$archive" -out "$output" -pass file:"$key_file"`.
+   Keep the key and any decrypted files out of command output and shared paths.
+3. Start an empty PostgreSQL instance with the production major version and
+   pgvector. Start an empty S3-compatible object store. Use disposable storage,
+   an isolated network, and no published ports. Restore the dump into the
+   empty database with
+   `pg_restore --no-owner --no-privileges --exit-on-error --dbname="$restore_db" "$dump"`.
+   Extract the trusted object archive in the private workspace and mirror its
+   `data/` directory into a new bucket on the isolated store.
+4. Confirm `vector` appears in `pg_extension` and record the memory and document
+   counts. Read the restored `documents.object_key` values and verify each
+   object exists in the restored bucket. Read representative objects and
+   compare their hashes with `documents.sha256`. Record any mismatches, elapsed
+   recovery time, and snapshot age. A decryption failure, database error, or
+   missing referenced object blocks sign-off.
+5. Remove the disposable instances and their storage and verify that no
+   plaintext workspace remains. Keep the encrypted backups and capture only
+   redacted evidence in the release tracker.
