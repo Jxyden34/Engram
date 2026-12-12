@@ -1,0 +1,107 @@
+name: Image security and provenance
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "web/**"
+      - "docker-compose.yml"
+      - ".github/workflows/image-security.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    name: Build, scan and record application images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE_PREFIX: local/engram
+      IMAGE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build exact-commit application images
+        run: |
+          set -euo pipefail
+          docker build --pull --tag "$IMAGE_PREFIX-api:$IMAGE_SHA" backend
+          docker build --pull --tag "$IMAGE_PREFIX-web:$IMAGE_SHA" web
+          docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}'
+          docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}'
+
+      - name: Scan API image for critical vulnerabilities
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            aquasec/trivy:0.68.2 image --format sarif --output trivy-api.sarif \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE_PREFIX-api:$IMAGE_SHA"
+
+      - name: Scan web image for critical vulnerabilities
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            aquasec/trivy:0.68.2 image --format sarif --output trivy-web.sarif \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE_PREFIX-web:$IMAGE_SHA"
+
+      - name: Upload Trivy results
+        if: always() && (hashFiles('trivy-api.sarif') != '' || hashFiles('trivy-web.sarif') != '')
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-api.sarif
+
+      - name: Upload web Trivy results
+        if: always() && hashFiles('trivy-web.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-web.sarif
+
+      - name: Install pinned Syft SBOM generator
+        uses: anchore/sbom-action/download-syft@v0.20.5
+
+      - name: Generate SPDX SBOMs
+        run: |
+          set -euo pipefail
+          syft "$IMAGE_PREFIX-api:$IMAGE_SHA" -o spdx-json=engram-api-$IMAGE_SHA.spdx.json
+          syft "$IMAGE_PREFIX-web:$IMAGE_SHA" -o spdx-json=engram-web-$IMAGE_SHA.spdx.json
+          test -s "engram-api-$IMAGE_SHA.spdx.json"
+          test -s "engram-web-$IMAGE_SHA.spdx.json"
+
+      - name: Record immutable image digests
+        run: |
+          set -euo pipefail
+          api_id="$(docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}')"
+          web_id="$(docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}')"
+          jq -n \
+            --arg commit "$IMAGE_SHA" \
+            --arg api "$api_id" \
+            --arg web "$web_id" \
+            '{commit: $commit, images: {api: {local_image_id: $api}, web: {local_image_id: $web}}, note: "Local build IDs are recorded here; registry digests and signed attestations are captured only by the private release pipeline."}' \
+            > image-digests-$IMAGE_SHA.json
+
+      - name: Upload SBOMs and image metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-image-security-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            engram-*.spdx.json
+            image-digests-*.json
+            trivy-*.sarif

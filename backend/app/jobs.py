@@ -81,9 +81,11 @@ def extract_pdf_text(raw: bytes) -> str:
     if not pages:
         raise ValueError("PDF has no pages")
 
-    # Ordinary, text-bearing PDFs keep the existing, lossless text path.
+    # Preserve selectable text page-by-page. A mixed PDF can contain both
+    # searchable pages and scanned pages; deciding at document level silently
+    # dropped the scanned pages whenever any selectable text was present.
     texts = [page.extract_text() or "" for page in reader.pages]
-    if any(value.strip() for value in texts):
+    if all(value.strip() for value in texts):
         return "\n\n".join(texts)
 
     if len(raw) > MAX_SCANNED_PDF_BYTES:
@@ -97,7 +99,10 @@ def extract_pdf_text(raw: bytes) -> str:
     with TemporaryDirectory(prefix="engram-pdf-ocr-") as workdir:
         document_path = Path(workdir) / "source.pdf"
         document_path.write_bytes(raw)
-        for page_number in range(1, pages + 1):
+        for page_number, page_text in enumerate(texts, start=1):
+            if page_text.strip():
+                recognised.append(page_text.strip())
+                continue
             target = Path(workdir) / f"page-{page_number}"
             render = subprocess.run(
                 [
