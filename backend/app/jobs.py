@@ -8,6 +8,7 @@ from icalendar import Calendar
 from pypdf import PdfReader
 
 from app.config import settings
+from app import media
 from app.database import connect, project_job
 from app.documents import minio_client
 from app.embeddings import embed_literal
@@ -235,7 +236,7 @@ def chunks(text: str, target=1400, overlap=220):
 @project_job
 def process_document(document_id: str):
     with connect() as conn:
-        doc = conn.execute("SELECT * FROM documents WHERE id=%s", (document_id,)).fetchone()
+        doc = conn.execute("SELECT * FROM documents WHERE id=%s AND deleted_at IS NULL", (document_id,)).fetchone()
         if not doc:
             return
         conn.execute("UPDATE documents SET status='processing', extraction_error=NULL WHERE id=%s", (document_id,))
@@ -244,9 +245,14 @@ def process_document(document_id: str):
     response = None
     try:
         response = minio_client().get_object(settings().minio_bucket, doc["object_key"])
-        raw = response.read()
-        text = extract_text(doc["filename"], raw)
-        parts = chunks(text)
+        recording = doc.get("source_type") == "recording"
+        raw = response.read(media.LIMIT+29) if recording else response.read()
+        if recording:
+            raw = media.unlock(raw, str(doc["id"]))
+            text = media.extract(doc["filename"], doc["content_type"], raw)
+        else:
+            text = extract_text(doc["filename"], raw)
+        parts = chunks(text, overlap=0 if recording else 220)
         if not parts and Path(doc["filename"]).suffix.lower() not in {".png", ".jpg", ".jpeg"}:
             raise ValueError("No extractable text found")
 
@@ -258,7 +264,7 @@ def process_document(document_id: str):
                     INSERT INTO document_chunks(document_id, chunk_index, content, embedding)
                     VALUES (%s,%s,%s,%s::vector)
                     """,
-                    (document_id, index, part, embed_literal(part)),
+                    (document_id, index, part, None if recording else embed_literal(part)),
                 )
             conn.execute(
                 "UPDATE documents SET status='ready', processed_at=now() WHERE id=%s",

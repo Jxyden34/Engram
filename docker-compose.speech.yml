@@ -1,0 +1,4 @@
+services:
+  worker:
+    volumes:
+      - ./speech-runtime:/run/engram-speech:ro

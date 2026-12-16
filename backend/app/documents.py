@@ -119,7 +119,7 @@ def _find_duplicate(digest: str):
                    extraction_error, uploaded_by, source_type, source_ref, source_metadata,
                    created_at, processed_at
             FROM documents
-            WHERE sha256=%s AND deleted_at IS NULL
+            WHERE sha256=%s AND deleted_at IS NULL AND NOT (source_metadata ? 'original_removed')
             ORDER BY created_at ASC
             LIMIT 1
             """,
@@ -155,7 +155,13 @@ def store_bytes(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Unsafe filename: {filename}") from exc
 
-    if not is_supported(safe_name):
+    if source_type == "recording":
+        from app import media
+        try:
+            media.validate(safe_name, content_type, raw)
+        except ValueError as error:
+            raise HTTPException(415, str(error)) from None
+    elif not is_supported(safe_name):
         raise HTTPException(status_code=415, detail=f"Unsupported file type: {safe_name}")
 
     digest = hashlib.sha256(raw).hexdigest()
@@ -171,12 +177,15 @@ def store_bytes(
     guessed_type = mimetypes.guess_type(safe_name)[0]
     stored_type = content_type or guessed_type or "application/octet-stream"
 
+    original_size = len(raw)
+    if source_type == "recording":
+        raw = media.protect(raw, document_id)
     minio_client().put_object(
         cfg.minio_bucket,
         object_key,
         io.BytesIO(raw),
         length=len(raw),
-        content_type=stored_type,
+        content_type="application/octet-stream" if source_type == "recording" else stored_type,
     )
 
     with connect() as conn:
@@ -195,7 +204,7 @@ def store_bytes(
                 safe_name,
                 object_key,
                 stored_type,
-                len(raw),
+                original_size,
                 digest,
                 actor,
                 source_type,
@@ -205,11 +214,21 @@ def store_bytes(
         ).fetchone()
         conn.commit()
 
-    enqueue().enqueue("app.jobs.process_document", document_id, job_timeout="15m",
-                      meta={"project_id": current_project_id()})
+    queue_document(document_id)
     result = dict(row)
     result["duplicate"] = False
     return result
+
+
+def queue_document(document_id):
+    try:
+        enqueue().enqueue("app.jobs.process_document", document_id, job_timeout="15m",
+                          meta={"project_id": current_project_id()})
+    except Exception:
+        with connect() as conn:
+            conn.execute("UPDATE documents SET status='failed', extraction_error='Queue unavailable' WHERE id=%s",
+                         (document_id,))
+        raise HTTPException(503, "Document saved but queue unavailable. Retry from Documents.") from None
 
 
 async def read_limited(file: UploadFile, limit: int) -> bytes:

@@ -11,7 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORIES = ("backend/app/", "backend/scripts/", "web/", "db/", "gateway/", "ops/", "extensions/engram-capture/")
 FILES = {"VERSION", "LICENSE", "LICENSE-COMMERCIAL", "SECURITY.md", ".env.example", "docker-compose.yml",
-         "backend/Dockerfile", "backend/.dockerignore", "backend/requirements.txt",
+         "backend/Dockerfile.speech", "docker-compose.speech.yml", "docs/LOCAL-RECORDINGS.md",
+         "docs/UPGRADING.md", "docs/SELECTED-SOURCES.md", "docs/DREAM-LAB.md", "backend/Dockerfile", "backend/.dockerignore", "backend/requirements.txt",
          "docs/DEPLOYMENT.md", "docs/PROJECTS-AGENT.md", "docs/REFLECTION-BRIEFS.md",
          "docs/LICENSING.md", "docs/COMMERCIAL-LICENSING.md", "docs/DEVELOPMENT-PREVIEWS.md"}
 

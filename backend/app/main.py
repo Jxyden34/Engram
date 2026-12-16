@@ -44,7 +44,7 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
-from app import membership, source_auth
+from app import membership, source_auth, media
 from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
@@ -913,6 +913,46 @@ async def documents_upload(request: Request, file: UploadFile = File(...)):
     return row
 
 
+@app.post("/api/v1/documents/recordings", status_code=202)
+async def recording_upload(request: Request, file: UploadFile = File(...)):
+    from app.documents import store_bytes
+    p = require(request, "document:write")
+    media.cipher()
+    raw = await read_limited(file, min(media.LIMIT, cfg.max_upload_mb * 1024 * 1024))
+    row = await run_in_threadpool(store_bytes, raw, file.filename, file.content_type, p.actor, p.user_id,
+                                  source_type="recording", source_metadata={"processing": "local-only"})
+    log(p.actor, "recording.uploaded", "document", str(row["id"]), request)
+    return row
+
+
+@app.get("/api/v1/documents/{document_id}/transcript")
+def recording_transcript(document_id: UUID, request: Request):
+    require(request, "document:read")
+    doc = get_document(str(document_id))
+    if doc["source_type"] != "recording" or doc["status"] != "ready":
+        raise HTTPException(404, "Transcript unavailable")
+    with connect() as conn:
+        rows = conn.execute("SELECT content FROM document_chunks WHERE document_id=%s ORDER BY chunk_index",
+                            (document_id,)).fetchall()
+    return JSONResponse({"text": "\n".join(r["content"] for r in rows)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/v1/documents/{document_id}/retry", status_code=202)
+def retry_document(document_id: UUID, request: Request):
+    from app.documents import queue_document
+    p = require(request, "document:write")
+    with connect() as conn:
+        row = conn.execute("""
+            UPDATE documents SET status='queued',extraction_error=NULL WHERE id=%s AND status='failed'
+              AND deleted_at IS NULL AND NOT (source_metadata ? 'original_removed') RETURNING id
+        """, (document_id,)).fetchone()
+    if not row:
+        raise HTTPException(409, "Only failed documents with an original can be retried")
+    queue_document(str(document_id))
+    log(p.actor, "document.retried", "document", str(document_id), request)
+    return {"queued": True}
+
+
 @app.post("/api/v1/documents/photos", status_code=202)
 async def documents_photo_upload(request: Request, file: UploadFile = File(...)):
     """Authenticated, project-scoped, locally processed photo ingestion."""
@@ -977,6 +1017,18 @@ def document_image_preview(document_id: str, request: Request):
 def document_download(document_id: str, request: Request):
     require(request, "document:read")
     doc = get_document(document_id)
+    if doc.get("source_type") == "recording":
+        if doc["source_metadata"].get("original_removed"):
+            raise HTTPException(410, "Recording retention period ended")
+        obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
+        try:
+            raw = media.unlock(obj.read(media.LIMIT+28), str(doc["id"]))
+        finally:
+            obj.close()
+            obj.release_conn()
+        return Response(raw, media_type=doc["content_type"], headers={
+            "Content-Disposition": "attachment; filename=recording" + PurePosixPath(doc["filename"]).suffix.lower(),
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
 
     def stream():
