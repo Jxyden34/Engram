@@ -43,7 +43,7 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
-from app import membership
+from app import membership, source_auth
 from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
@@ -1332,6 +1332,31 @@ def calendar_callback(request: Request):
             new_data={"connector_type": "google_calendar"})
         result = "connected"
     return RedirectResponse(f"/connectors?calendar={result}", status_code=303,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+def _source_session(request):
+    principal = require(request, "connector:admin")
+    session = request.cookies.get(SESSION_COOKIE)
+    if principal.auth_type != "session" or not principal.is_admin or not principal.user_id or not session:
+        raise HTTPException(403, "Administrator browser session required")
+    return principal, sha256(session)
+
+
+@app.post("/api/v1/connectors/sources/{kind}/authorize")
+def source_authorize(kind: str, body: dict[str, str], request: Request):
+    principal, session_hash = _source_session(request)
+    return {"authorization_url": source_auth.start(kind, body, principal, session_hash)}
+
+
+@app.get("/api/v1/connectors/sources/{kind}/callback", include_in_schema=False)
+def source_callback(kind: str, request: Request):
+    principal, session_hash = _source_session(request)
+    query = request.query_params
+    cid = source_auth.finish(kind, query.get("state", ""), "" if query.get("error") else query.get("code", ""),
+                             principal, session_hash)
+    result = "connected" if cid else "cancelled"
+    return RedirectResponse("/connectors?source=" + result, status_code=303,
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 

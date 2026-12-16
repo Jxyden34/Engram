@@ -22,6 +22,7 @@ from redis import Redis
 from rq import Queue
 
 from app.config import settings
+from app import source_auth, source_sync
 from app.database import DEFAULT_PROJECT_ID, connect, current_project_id, project_scope, project_job
 from app.documents import store_bytes
 
@@ -71,6 +72,7 @@ def capabilities():
     cfg = settings()
     key_path = Path(cfg.github_app_private_key_path)
     return {
+        **source_auth.capabilities(),
         "github": {
             "available": bool(cfg.github_app_id and key_path.is_file()),
             "app_id_configured": bool(cfg.github_app_id),
@@ -361,10 +363,12 @@ def _public_connector(row: Any) -> dict[str, Any]:
 
 def create_connector(data: dict[str, Any], actor: str, owner_id: str | None):
     connector_type = str(data.get("connector_type") or "").strip().lower()
-    if connector_type != "github":
-        raise HTTPException(status_code=400, detail="Use Gmail authorization to create Gmail connectors")
-
-    config = _validate_github_config(data.get("config") or {})
+    if connector_type == "markdown":
+        config = source_auth.selection(connector_type, data.get("config") or {})
+    elif connector_type == "github":
+        config = _validate_github_config(data.get("config") or {})
+    else:
+        raise HTTPException(400, "Use provider authorization for this connector")
     with connect() as conn:
         row = conn.execute(
             """
@@ -400,6 +404,8 @@ def update_connector(connector_id: str, changes: dict[str, Any]):
     if changes.get("config") is not None:
         if current["connector_type"] == "github":
             config = _validate_github_config(changes["config"])
+        elif current["connector_type"] in source_auth.PROVIDERS or current["connector_type"] == "markdown":
+            raise HTTPException(409, "Reconnect to change the selected source")
         elif current["connector_type"] == "google_calendar":
             config = _calendar_config(changes["config"])
         else:
@@ -1342,25 +1348,31 @@ def _sync_repo(client, connector, run_id, repo, config, counters):
 def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] | None = None):
     with connect() as conn:
         connector = conn.execute(
-            "SELECT * FROM connectors WHERE id=%s",
-            (connector_id,),
+            "SELECT * FROM connectors WHERE id=%s FOR UPDATE", (connector_id,),
         ).fetchone()
         if not connector:
             return
-        conn.execute(
-            """
-            UPDATE connector_sync_runs
-            SET status='processing', started_at=now()
-            WHERE id=%s
-            """,
-            (run_id,),
-        )
-        conn.commit()
+        run = conn.execute("""
+            UPDATE connector_sync_runs SET status='processing', started_at=now()
+            WHERE id=%s AND connector_id=%s AND status='queued' RETURNING id
+        """, (run_id, connector_id)).fetchone()
+        if not run:
+            return
+        if connector["connector_type"] in source_auth.PROVIDERS or connector["connector_type"] == "markdown":
+            if not connector["enabled"] or conn.execute("""
+                SELECT 1 FROM connector_sync_runs WHERE connector_id=%s AND id<>%s AND status='processing'
+                    AND started_at>now()-interval '2 hours'
+            """, (connector_id,run_id)).fetchone():
+                conn.execute("""UPDATE connector_sync_runs SET status='failed',completed_at=now(),
+                                error_message='Source paused or already running' WHERE id=%s""", (run_id,))
+                return
 
     counters = {"seen": 0, "changed": 0, "skipped": 0, "errors": 0}
 
     try:
-        if connector["connector_type"] == "github":
+        if connector["connector_type"] in source_auth.PROVIDERS or connector["connector_type"] == "markdown":
+            source_sync.sync(dict(connector), run_id, counters)
+        elif connector["connector_type"] == "github":
             config = _validate_github_config(connector["config"])
             token = _installation_token(config["installation_id"])
             with _github_client(token) as client:
@@ -1417,6 +1429,9 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
             conn.commit()
 
     except Exception as exc:
+        selected = connector["connector_type"] in source_auth.PROVIDERS or connector["connector_type"] == "markdown"
+        error = ("Read-only sync interrupted. Check access, selection and source limits before retrying."
+                 if selected else str(exc)[:4000])
         with connect() as conn:
             conn.execute(
                 """
@@ -1431,7 +1446,7 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
                     counters["changed"],
                     counters["skipped"],
                     counters["errors"] + 1,
-                    str(exc)[:4000],
+                    error,
                     run_id,
                 ),
             )
@@ -1442,7 +1457,9 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
                     updated_at=now()
                 WHERE id=%s
                 """,
-                (str(exc)[:4000], connector_id),
+                (error, connector_id),
             )
             conn.commit()
+        if selected:
+            raise RuntimeError(error) from None
         raise

@@ -72,6 +72,8 @@ at `/install.sh`. Use `ENGRAM_INSTALL_VERSION` only when deliberately pinning a 
 This requires an interactive terminal and a published package. Existing deployments
 must follow the [upgrade guide](docs/UPGRADING.md), not the fresh-install wizard.
 
+The [selected sources preview](docs/SELECTED-SOURCES.md) covers read-only Microsoft, Google Drive, Dropbox, Notion, OneNote and local Markdown imports. Live account qualification is pending.
+
 Engram 2.8 adds source-cited reflection, reviewed project briefs, memory lifecycle controls, pinning and audited undo. Its shared iOS and Android companion supports project-scoped memories, search, human review and a secure offline library. Native mobile builds remain on their documented preview channel; see [mobile setup](docs/MOBILE.md).
 
 **Current server release:** `v3.2.1`

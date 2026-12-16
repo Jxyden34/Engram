@@ -368,7 +368,7 @@ def list_jobs():
 
 
 def list_candidates(status="pending", comparison=None, limit=300, offset=0):
-    clauses = ["c.status=%s"]
+    clauses = ["c.status=%s", "d.deleted_at IS NULL"]
     params: list[Any] = [status]
 
     if comparison:
@@ -484,7 +484,7 @@ def accept_candidate(candidate_id: str, actor: str):
                     WHERE m.id=c.nearest_memory_id AND m.deleted_at IS NULL)) AS _nearest_visible
             FROM document_candidate_memories c
             JOIN documents d ON d.id=c.document_id
-            WHERE c.id=%s
+            WHERE c.id=%s AND d.deleted_at IS NULL
             FOR UPDATE
             """,
             (candidate_id,),

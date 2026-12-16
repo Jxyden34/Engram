@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     github_app_id: str | None = None
     github_app_private_key_path: str = "/run/secrets/github-app.pem"
     github_webhook_secret: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: str | None = None
+    dropbox_client_id: str | None = None
+    dropbox_client_secret: str | None = None
+    notion_client_id: str | None = None
+    notion_client_secret: str | None = None
+    drive_client_id: str | None = None
+    drive_client_secret: str | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: str | None = None
     google_calendar_client_id: str | None = None

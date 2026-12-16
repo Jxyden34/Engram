@@ -266,7 +266,8 @@ def process_document(document_id: str):
             )
             conn.commit()
 
-        if parts and doc.get("source_type") in {"browser_capture", "photo", "github", "gmail", "google_calendar"}:
+        if parts and doc.get("source_type") in {"browser_capture", "photo", "github", "gmail", "google_calendar",
+                "markdown", "notion", "onenote", "outlook", "m365_calendar", "onedrive", "sharepoint", "google_drive", "dropbox"}:
             try:
                 from app.document_memory_import import create_job
                 create_job(
