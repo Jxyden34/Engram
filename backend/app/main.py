@@ -44,7 +44,8 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
-from app import membership, source_auth, media
+from app import membership, source_auth, media, project_usage
+import psycopg
 from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
@@ -266,7 +267,12 @@ async def security_middleware(request: Request, call_next):
                     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
             started, status = perf_counter(), 500
             try:
-                response = await call_next(request)
+                try:
+                    response = await call_next(request)
+                except psycopg.Error as exc:
+                    if exc.sqlstate != "P3702":
+                        raise
+                    response = JSONResponse(status_code=409, content={"detail": "Project or member memory limit reached"})
                 status = response.status_code
                 return response
             finally:
@@ -455,6 +461,21 @@ def pending_invitations(request: Request):
 @app.post("/api/v1/invitations")
 def accept_invitation(project_id: UUID, request: Request):
     return membership.accept(authenticate(request), str(project_id))
+
+
+@app.get("/api/v1/project/usage")
+def project_usage_status(request: Request):
+    return project_usage.status(require(request, "memory:read"))
+
+
+@app.put("/api/v1/project/limits")
+def project_limits(body: project_usage.Limits, request: Request):
+    return project_usage.configure(require(request, "memory:write"), body)
+
+
+@app.put("/api/v1/project/activation")
+def project_activation(enabled: bool, request: Request):
+    return project_usage.consent(require(request, "memory:read"), enabled)
 
 
 @app.get("/api/v1/project/members")
@@ -658,8 +679,10 @@ def memory_time_capsule(request: Request, exclude_id: UUID | None = None):
 
 @app.get("/api/v1/memories/{memory_id}")
 def memory_get(memory_id: str, request: Request):
-    require(request, "memory:read")
-    return memories.get(memory_id)
+    p = require(request, "memory:read")
+    row = memories.get(memory_id)
+    project_usage.retrieved(p, [str(row["id"])])
+    return row
 
 
 @app.patch("/api/v1/memories/{memory_id}")
@@ -755,7 +778,9 @@ def search(body: SearchRequest, request: Request):
         results.extend(knowledge.search_knowledge(body.query, body.limit, result_type=body.result_type,
                                                   since=body.since, until=body.until))
     results.sort(key=lambda item: item.get("retrieval_score", 0), reverse=True)
-    return results[:body.limit]
+    visible = results[:body.limit]
+    project_usage.retrieved(p, [str(item["id"]) for item in visible if item.get("result_type") == "memory"])
+    return visible
 
 
 @app.post("/api/v1/intelligence/context")

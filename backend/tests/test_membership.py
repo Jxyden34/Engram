@@ -24,7 +24,7 @@ def test_membership_consent_scope_and_revocation():
                         allowed_scopes,created_by) VALUES (%s,'CI','static',%s,%s,'ci')""",
                      (client_id, ["http://localhost/callback"], sorted(oauth.OAUTH_SCOPES)))
     try:
-        site, user = [TestClient(app, base_url="http://localhost") for _ in range(2)]
+        site, user = [TestClient(app, base_url="http://localhost", client=(f"192.0.2.{i}", 50000)) for i in (41,42)]
         for account, name in [(site, admin), (user, member)]:
             assert account.post("/api/v1/auth/login", json={"username": name, "password": password}).status_code == 200
             account.headers.update({"X-CSRF-Token": account.cookies["memory_csrf"], "X-Engram-Project": project})

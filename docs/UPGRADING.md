@@ -344,3 +344,22 @@ before testing images. The new runtime identifier separates these previews from
 old installations. Do not send this bundle to an older runtime. Verify camera
 denial, library, incoming shares, target project, cancellation, upload and OCR
 review on both platforms. Roll back using the preceding native build.
+
+### Project limits and retrieval consent
+
+Apply 024_project_limits.sql after 023. Both limits default to unlimited.
+On Projects, site administrators can set a project-wide memory limit and a
+per-account limit within that project. All non-deleted memories count,
+including archived memories. Unowned rows only count towards the project
+limit. Reducing a limit preserves existing data. Clear the limit to restore
+unlimited writes. The database also enforces limits on workers and restores.
+For rollback, save an export, remove limits in Projects and roll back together
+with the matching schema backup.
+
+Tracking is off by default. Each user opts in independently per project.
+Their consent time and first successful retrieval time are the only event
+data. The eligible memory must belong to that account, have been created
+after consent, and be returned from a signed-in get or search. No query,
+memory identifier or content is retained by this feature. Revoking permission
+or removing membership deletes that record. Project metrics expose counts
+and configured limits without usernames.

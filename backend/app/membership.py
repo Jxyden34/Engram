@@ -138,6 +138,8 @@ def change(principal: Principal, username: str, role=None):
                          (user, project))
         if target["role"]:
             params = (user, project)
+            if role is None:
+                conn.execute("DELETE FROM activation_consent WHERE user_id=%s AND project_id=%s", params)
             conn.execute("UPDATE api_keys SET revoked_at=now() WHERE owner_id=%s AND project_id=%s AND revoked_at IS NULL", params)
             conn.execute("UPDATE oauth_authorization_codes SET consumed_at=now() WHERE user_id=%s AND project_id=%s AND consumed_at IS NULL", params)
             conn.execute("UPDATE oauth_consents SET revoked_at=now() WHERE user_id=%s AND project_id=%s AND revoked_at IS NULL", params)

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import ProjectUsage from "@/components/ProjectUsage";
 import ProjectAccess from "@/components/ProjectAccess";
 import Topbar from "@/components/Topbar";
 import { api, dateText } from "@/lib/api";
@@ -104,6 +105,7 @@ export default function ProjectsPage() {
         <button className="ghostButton" onClick={() => openProject(project.id)}>Open project</button>
       </div>)}
     </section>
+    {projects.filter(p => p.id === activeId).map(p => <ProjectUsage key={p.id} site={isAdmin} name={p.name} projectId={p.id} />)}
     <ProjectAccess current={projects.find(p => p.id === activeId)} site={isAdmin} open={openProject} />
     {isAdmin && <section className="panel"><div className="panelHead"><h2>Search selected projects</h2></div>
       <p className="meta">Choose projects above. Results show their source project and open there.</p>
