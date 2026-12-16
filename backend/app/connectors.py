@@ -235,13 +235,35 @@ def finish_google_oauth(kind: str, state: str, code: str, session_hash: str) -> 
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="Could not complete Google authorization") from exc
 
-    connector_id = str(uuid4())
-    credential = _encrypt_google_token(refresh_token, connector_id)
     name = f"{label} · {email_address}" if data["name"] == label and email_address else data["name"]
     config = data["config"]
     if email_address:
         config["email_address"] = email_address
     with connect() as conn:
+        if kind == "gmail":
+            # Serialize the find-or-create across simultaneous consent callbacks.
+            # Calendar has no verified mailbox identity, so never coalesce it by name.
+            project = current_project_id()
+            conn.execute("SELECT id FROM projects WHERE id=%s FOR UPDATE", (project,))
+            match = conn.execute("""
+                SELECT id FROM connectors
+                WHERE project_id=%s AND owner_id=%s AND connector_type='gmail'
+                  AND lower(config->>'email_address')=%s
+                  AND config - 'email_address' = %s::jsonb - 'email_address'
+                ORDER BY enabled DESC, (last_status='ready') DESC NULLS LAST,
+                         last_sync_at DESC NULLS LAST, id
+                LIMIT 1 FOR UPDATE
+            """, (project, data["owner_id"], email_address, json.dumps(config))).fetchone()
+            if match:
+                cid = str(match["id"])
+                conn.execute("""
+                    UPDATE connectors SET credential_ciphertext=%s, updated_at=now(),
+                        next_sync_at=CASE WHEN enabled THEN now() ELSE next_sync_at END
+                    WHERE id=%s
+                """, (_encrypt_google_token(refresh_token, cid), cid))
+                return cid, email_address
+        connector_id = str(uuid4())
+        credential = _encrypt_google_token(refresh_token, connector_id)
         row = conn.execute("""
             INSERT INTO connectors(id,owner_id,connector_type,name,schedule_minutes,config,
                                    credential_ciphertext,created_by)
@@ -508,8 +530,10 @@ def queue_sync(connector_id: str, *, backfill: tuple[str, str] | None = None):
         ).fetchone()
         if not connector:
             raise HTTPException(status_code=404, detail="Connector not found")
+        if not connector["enabled"]:
+            raise HTTPException(status_code=409, detail="Resume this connector before syncing")
         if backfill:
-            if connector["connector_type"] != "gmail" or not connector["enabled"]:
+            if connector["connector_type"] != "gmail":
                 raise HTTPException(status_code=409, detail="Backfill requires an enabled Gmail connector")
             running = conn.execute(
                 """SELECT 1 FROM connector_sync_runs WHERE connector_id=%s
@@ -795,15 +819,17 @@ def _google_access_token(connector: dict[str, Any]) -> str:
         "refresh_token": refresh_token,
         "grant_type": "refresh_token",
     }, timeout=30)
+    source_auth.check_refresh(response)
     if response.is_error:
         raise RuntimeError(f"Google access token refresh failed (HTTP {response.status_code})")
     token_data = response.json()
     if token_data.get("refresh_token"):
         encrypted = _encrypt_google_token(token_data["refresh_token"], str(connector["id"]))
         with connect() as conn:
-            conn.execute("UPDATE connectors SET credential_ciphertext=%s WHERE id=%s",
-                         (encrypted, connector["id"]))
-            conn.commit()
+            if not conn.execute("""UPDATE connectors SET credential_ciphertext=%s
+                    WHERE id=%s AND credential_ciphertext=%s RETURNING id""",
+                    (encrypted, connector["id"], connector["credential_ciphertext"])).fetchone():
+                raise RuntimeError("Google authorization changed during refresh")
     return token_data["access_token"]
 
 
@@ -879,7 +905,10 @@ def _sync_gmail(connector: dict, run_id: str, counters: dict[str, int],
             int(datetime.combine(start, time.min, timezone.utc).timestamp()),
             int(datetime.combine(end + timedelta(days=1), time.min, timezone.utc).timestamp()),
         )
-        params["q"] = f"after:{max(0, epochs[0] - 1)} before:{epochs[1]}"
+        bounds = f"after:{max(0, epochs[0] - 1)} before:{epochs[1]}"
+        # Replace the default rolling window only. Preserve custom sender/content restrictions.
+        query = config["query"]
+        params["q"] = bounds if query == "newer_than:30d" else f"({query}) {bounds}"
 
     with httpx.Client(
         base_url="https://gmail.googleapis.com/gmail/v1/users/me/",
@@ -1358,8 +1387,12 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
         """, (run_id, connector_id)).fetchone()
         if not run:
             return
-        if connector["connector_type"] in source_auth.PROVIDERS or connector["connector_type"] == "markdown":
-            if not connector["enabled"] or conn.execute("""
+        if not connector["enabled"]:
+            conn.execute("""UPDATE connector_sync_runs SET status='failed',completed_at=now(),
+                            error_message='Connector paused before sync' WHERE id=%s""", (run_id,))
+            return
+        if connector["connector_type"] != "github":
+            if conn.execute("""
                 SELECT 1 FROM connector_sync_runs WHERE connector_id=%s AND id<>%s AND status='processing'
                     AND started_at>now()-interval '2 hours'
             """, (connector_id,run_id)).fetchone():
@@ -1391,8 +1424,6 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
         elif connector["connector_type"] == "gmail":
             if not connector["credential_ciphertext"]:
                 raise RuntimeError("Gmail authorization is missing; reconnect the account")
-            if backfill and not connector["enabled"]:
-                raise RuntimeError("Gmail connector was paused before backfill ran")
             _sync_gmail(dict(connector), run_id, counters, backfill)
         elif connector["connector_type"] == "google_calendar":
             if not connector["enabled"] or not connector["credential_ciphertext"]:
@@ -1432,6 +1463,9 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
         selected = connector["connector_type"] in source_auth.PROVIDERS or connector["connector_type"] == "markdown"
         error = ("Read-only sync interrupted. Check access, selection and source limits before retrying."
                  if selected else str(exc)[:4000])
+        revoked = isinstance(exc, source_auth.GrantRevoked)
+        if revoked:
+            error = "Authorization expired or revoked. Reconnect this source before syncing."
         with connect() as conn:
             conn.execute(
                 """
@@ -1454,12 +1488,12 @@ def sync_connector(connector_id: str, run_id: str, *, backfill: tuple[str, str] 
                 """
                 UPDATE connectors
                 SET last_status='failed', last_error=%s, last_sync_at=now(),
-                    updated_at=now()
-                WHERE id=%s
+                    enabled=CASE WHEN %s THEN false ELSE enabled END, updated_at=now()
+                WHERE id=%s AND (NOT %s OR credential_ciphertext=%s)
                 """,
-                (error, connector_id),
+                (error, revoked, connector_id, revoked, connector["credential_ciphertext"]),
             )
             conn.commit()
-        if selected:
+        if selected or revoked:
             raise RuntimeError(error) from None
         raise

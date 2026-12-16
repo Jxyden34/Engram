@@ -46,7 +46,7 @@ export default function ConnectorsPage() {
     const result = new URLSearchParams(window.location.search).get("source");
     if (result) setNotice(result === "connected" ? "Connected. Review new suggestions in Memory Inbox." : "Connection cancelled.");
     const gmail = new URLSearchParams(window.location.search).get("gmail");
-    if (gmail === "connected") setNotice("Gmail connected. Your first sync will start shortly.");
+    if (gmail === "connected") setNotice("Gmail connected. Matching connections keep their history and schedule. Resume a paused connection to sync.");
     if (gmail === "cancelled") setNotice("Gmail connection was cancelled.");
     const calendar = new URLSearchParams(window.location.search).get("calendar");
     if (calendar === "connected") setNotice("Google Calendar connected. Your first sync will start shortly.");
@@ -205,7 +205,7 @@ export default function ConnectorsPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    if (!confirm("Import Gmail body text for this date range and the connector's selected labels? This uses the date range instead of the saved search query.")) return;
+    if (!confirm("Import Gmail body text for this date range and the connector's selected labels? This replaces the default 30-day window. Custom searches still apply.")) return;
     setBusy(true); setError(""); setNotice("");
     try {
       await api(`/api/v1/connectors/${connector.id}/gmail-backfill`, {
@@ -495,7 +495,7 @@ export default function ConnectorsPage() {
                   <td>
                     <div className="row">
                       {c.connector_type === "github" && <button className="ghostButton" disabled={busy} onClick={() => editConnector(c)}>Edit</button>}
-                      <button className="ghostButton" disabled={busy} onClick={() => sync(c.id)}>Sync</button>
+                      <button className="ghostButton" disabled={busy || !c.enabled} onClick={() => sync(c.id)}>Sync</button>
                       <button className="ghostButton" onClick={() => toggle(c)}>{c.enabled ? "Pause" : "Resume"}</button>
                       <button className="dangerButton" onClick={() => remove(c.id)}>Delete</button>
                     </div>

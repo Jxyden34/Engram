@@ -74,6 +74,8 @@ def request(method, url, token, *, raw=False, headers=None, **kwargs):
             with httpx.stream("GET", location, timeout=25, follow_redirects=False) as download:
                 download.raise_for_status()
                 return _bounded(download)
+        if response.status_code == 401 and host.netloc == "api.notion.com":
+            raise source_auth.GrantRevoked("Authorization expired or revoked")
         response.raise_for_status()
         data = _bounded(response)
         return data if raw else json.loads(data)

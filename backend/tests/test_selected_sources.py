@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -175,3 +176,69 @@ def test_provider_payloads(monkeypatch):
     for kind in auth.PROVIDERS:
         [item] = list(sync.sources(kind,cfg,{}))
         assert b"example" in item.fetch()
+
+def _queued_run(cid):
+    with connect() as conn:
+        return str(conn.execute("INSERT INTO connector_sync_runs(connector_id) VALUES (%s) RETURNING id",
+                                (cid,)).fetchone()["id"])
+
+
+def test_gmail_reconnect_preserves_history_and_pause(project, monkeypatch):
+    monkeypatch.setattr(connectors, "_google_client_credentials", lambda _: ("client", "secret"))
+    monkeypatch.setattr(httpx, "post", lambda url, data, **kw: httpx.Response(200, json={
+        "access_token": "access", "refresh_token": data["code"], "scope": connectors.GMAIL_SCOPE}))
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, json={"emailAddress":"Test@Example.invalid"}))
+    pid = current_project_id()
+
+    def authorize(token, query="is:starred"):
+        with project_scope(pid):
+            url = connectors.start_gmail_oauth({"query":query}, project.actor, project.user_id, "session")
+            state = parse_qs(urlsplit(url).query)["state"][0]
+            return connectors.finish_gmail_oauth(state, token, "session")[0]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(authorize, ["token1", "token2"])
+    assert first == second
+    run = _queued_run(first)
+    connectors.update_connector(first, {"enabled": False, "name":"Personal", "schedule_minutes":720})
+    assert authorize("replacement") == first
+    with pytest.raises(HTTPException) as blocked:
+        connectors.queue_sync(first)
+    assert blocked.value.status_code == 409
+    monkeypatch.setattr(connectors, "_sync_gmail", lambda *a: pytest.fail("paused sync executed"))
+    connectors.sync_connector.__wrapped__(first, run)
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM connectors WHERE id=%s", (first,)).fetchone()
+        assert row["name"] == "Personal" and row["schedule_minutes"] == 720 and not row["enabled"]
+        assert connectors._decrypt_google_token(row["credential_ciphertext"], first) == "replacement"
+        assert conn.execute("SELECT status FROM connector_sync_runs WHERE id=%s", (run,)).fetchone()["status"] == "failed"
+    assert authorize("different", "is:important") != first
+    with project_scope(str(uuid4())):
+        assert not connectors.list_connectors()
+
+
+@pytest.mark.parametrize("kind", [*auth.PROVIDERS, "gmail", "google_calendar"])
+def test_rejected_refresh_pauses_only_definitive_failures(project, monkeypatch, kind):
+    cid = str(uuid4())
+    token = "never-display-this"
+    raw = token if kind in connectors.GOOGLE_CONNECTORS else json.dumps({"refresh": token})
+    with connect() as conn:
+        conn.execute("""INSERT INTO connectors(id,connector_type,name,config,created_by,credential_ciphertext)
+                        VALUES (%s,%s,'Source',%s::jsonb,'test',%s)""",
+                     (cid,kind,json.dumps({"target":"abc","drive":"d1","email_address":"user@example.invalid"}),
+                      connectors._encrypt_google_token(raw,cid)))
+    for status, enabled in [(503, True), (400, False)]:
+        def reject(url, **kw):
+            return httpx.Response(status, request=httpx.Request("POST",url),
+                                  json={"error":"invalid_grant","error_description":token})
+        monkeypatch.setattr(httpx, "post", reject)
+        run = _queued_run(cid)
+        with pytest.raises(RuntimeError) as error:
+            connectors.sync_connector.__wrapped__(cid, run)
+        with connect() as conn:
+            row = conn.execute("SELECT enabled,last_error FROM connectors WHERE id=%s", (cid,)).fetchone()
+            result = conn.execute("SELECT status,error_message FROM connector_sync_runs WHERE id=%s", (run,)).fetchone()
+        assert row["enabled"] is enabled and result["status"] == "failed"
+        assert token not in str(error.value) + str(row) + str(result)
+        if not enabled:
+            assert "Reconnect" in row["last_error"]
