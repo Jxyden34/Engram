@@ -57,12 +57,17 @@ items outside the rolling date window. Older documents are soft deleted.
 Reviewed memories remain. Disconnect stops future syncs, drops local credentials
 and retains imported documents. Revoke the external application in the
 provider account as well. The connector does not request account-wide session
-revocation rights. After an access error, check permissions and reconnect.
+revocation rights. An invalid refresh grant pauses the affected connection
+and shows a reconnect message. Temporary outages leave the schedule enabled.
+For a revoked provider grant, disconnect the old source and authorize a new
+selection. Check the provider account before granting read access again.
 
 ## Qualification
 
 Run backend/tests/test_selected_sources.py against disposable PostgreSQL and
-Redis. These tests use simulated provider responses. Before production enablement,
+Redis. Set ENGRAM_TEST_MINIO=1 and point MINIO_ENDPOINT at an isolated test
+instance to exercise actual object uploads and downloads. The tests create and
+remove a separate bucket per case. Provider and AI responses are simulated. Before production enablement,
 repeat consent, second sync, change, move, cancellation, revocation and
 disconnect with disposable provider accounts. Confirm that reviewed memories
 survive and that a different project cannot see the source or review queue.

@@ -194,15 +194,20 @@ def process_document_job(job_id: str):
     with connect() as conn:
         job = conn.execute(
             """
-            SELECT j.*, d.filename
+            SELECT j.*, d.filename, d.deleted_at
             FROM document_memory_jobs j
             JOIN documents d ON d.id=j.document_id
-            WHERE j.id=%s AND d.deleted_at IS NULL
+            WHERE j.id=%s
             """,
             (job_id,),
         ).fetchone()
 
         if not job:
+            return
+        if job["deleted_at"] is not None:
+            conn.execute("""UPDATE document_memory_jobs SET status='failed', completed_at=now(),
+                            error_message='Source retired before analysis'
+                            WHERE id=%s AND status IN ('queued','processing')""", (job_id,))
             return
 
         conn.execute(
