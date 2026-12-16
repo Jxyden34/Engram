@@ -248,7 +248,7 @@ Content:\n{memory['content']}""")
         raise
 
 
-def graph(limit: int = 60, offset: int = 0):
+def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None):
     limit = min(max(limit, 5), 120)
     offset = max(0, offset)
     with connect() as conn:
@@ -268,9 +268,10 @@ def graph(limit: int = 60, offset: int = 0):
                    coalesce(m.n,0) AS memory_count,coalesce(d.n,0) AS relation_count
             FROM entities e LEFT JOIN mentions m ON m.entity_id=e.id
             LEFT JOIN degrees d ON d.entity_id=e.id
+            WHERE (%s::text IS NULL OR e.entity_type=%s)
             ORDER BY coalesce(m.n,0)+coalesce(d.n,0) DESC,e.updated_at DESC,e.id
             LIMIT %s OFFSET %s
-        """, (limit + 1, offset)).fetchall()
+        """, (entity_type or None, entity_type or None, limit + 1, offset)).fetchall()
         ids = [row["id"] for row in nodes[:limit]]
         edges = conn.execute("""
             SELECT r.id,r.from_entity_id,r.to_entity_id,r.relation_type,

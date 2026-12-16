@@ -48,7 +48,9 @@ def test_membership_consent_scope_and_revocation():
         with project_scope(project), connect() as conn:
             conn.execute("""INSERT INTO api_keys(owner_id,name,key_prefix,key_hash,scopes)
                 VALUES (%s,'team',%s,%s,%s)""", (uid, prefix, digest, ["memory:write","keys:admin"]))
-        assert bearer_principal(key).scopes == {"memory:write"}
+        credential = {"Authorization": "Bearer " + key, "X-Engram-Project": project}
+        api = TestClient(app, base_url="http://localhost")
+        assert api.get("/api/v1/auth/me", headers=credential).json()["scopes"] == ["memory:write"]
         grant = (client_id, uid, "http://localhost/callback", ["mcp:use","memory:read","memory:write"],
                  oauth.mcp_resource(), oauth._pkce_s256("v" * 43))
         with project_scope(project):
@@ -59,7 +61,7 @@ def test_membership_consent_scope_and_revocation():
         tokens = json.loads(tokens.body)
         assert "memory:write" in bearer_principal(tokens["access_token"], grant[4]).scopes
         assert site.put(path, json={"username": member, "role": "viewer"}).status_code == 200
-        assert bearer_principal(key) is None
+        assert api.get("/api/v1/auth/me", headers=credential).status_code == 401
         assert bearer_principal(tokens["access_token"], grant[4]) is None
         assert oauth.exchange_refresh_token({"client_id": client_id, "refresh_token": tokens["refresh_token"],
                                              "resource": grant[4]}).status_code == 400

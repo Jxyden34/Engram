@@ -48,6 +48,8 @@ def test_graph_pages_hub_evidence_and_project_boundary(monkeypatch):
             INSERT INTO document_candidate_memories(job_id,document_id,title,content,comparison,nearest_memory_id)
             SELECT id,document_id,'Check','Conflict','conflicts',%s FROM job
         """, (uuid4().hex, memory))
+        conn.execute("UPDATE entities SET entity_type='topic' WHERE id=%s", (hub,))
+        assert [n["id"] for n in knowledge.graph(entity_type="topic")["nodes"]] == [hub]
         start = monotonic()
         first = knowledge.graph(40)
         second = knowledge.graph(40, 40)
@@ -60,8 +62,18 @@ def test_graph_pages_hub_evidence_and_project_boundary(monkeypatch):
         assert detail["memories"][0]["versions"] == detail["memories"][0]["conflicts"] == 1
         assert detail["has_more"] and len(detail["relations"]) == 25
         assert all(r["source_memory_id"] == memory for r in detail["relations"])
-        conn.execute("SELECT set_config('engram.project_id', %s, true)", (str(uuid4()),))
+        second_project = conn.execute(
+            "INSERT INTO projects(slug,name) VALUES (%s,'Other graph') RETURNING id",
+            (f"graph-{uuid4().hex}",),
+        ).fetchone()["id"]
+        conn.execute("SELECT set_config('engram.project_id', %s, true)", (str(second_project),))
         assert knowledge.graph()["nodes"] == []
+        other = conn.execute("""
+            INSERT INTO entities(name,normalized_name,entity_type,created_by,updated_by)
+            VALUES ('Node 1','node 1','topic','test','test') RETURNING id
+        """).fetchone()["id"]
+        assert [n["id"] for n in knowledge.graph(entity_type="topic")["nodes"]] == [other]
+        assert knowledge.get_entity(str(other))["memories"] == []
         with pytest.raises(HTTPException) as error:
             knowledge.get_entity(str(hub))
         assert error.value.status_code == 404

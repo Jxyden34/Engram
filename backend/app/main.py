@@ -1185,9 +1185,9 @@ def document_memory_accept_safe(request: Request):
 
 
 @app.get("/api/v1/knowledge/graph")
-def knowledge_graph(request: Request, limit: int = 60, offset: int = 0):
+def knowledge_graph(request: Request, limit: int = 60, offset: int = 0, entity_type: str | None = None):
     require(request, "memory:read")
-    return knowledge.graph(limit, offset)
+    return knowledge.graph(limit, offset, entity_type)
 
 
 @app.get("/api/v1/knowledge/entities")
