@@ -9,8 +9,8 @@ import { api, dateText } from "@/lib/api";
 import styles from "./agent.module.css";
 
 type Draft = { safe_to_merge: boolean; title?: string; content?: string; reason: string; source_memory_ids: string[]; source_updated_at: string[]; quotes?: { source: number; quote: string }[] };
-type Proposal = { id: string; proposal_type: string; memory_id: string; memory_title: string; related_memory_id?: string; related_title?: string; reason: string; created_at: string; evidence?: { draft?: Draft }; draft_stale?: boolean };
-type ScanRun = { id: string; trigger_type: string; status: string; result?: { total: number }; error_message?: string; created_at: string };
+type Proposal = { id: string; proposal_type: string; memory_id: string; memory_title: string; related_memory_id?: string; related_title?: string; reason: string; created_at: string; evidence?: { draft?: Draft; source_updated_at?: Record<string, string> }; draft_stale?: boolean };
+type ScanRun = { id: string; trigger_type: string; status: string; result?: { total: number; observed?: number; has_more?: boolean; drift?: { memory_id: string; updated_at: string; reason: string; model?: string }[] }; error_message?: string; created_at: string };
 type Schedule = { enabled: boolean; interval_hours: number; next_scan_at?: string | null };
 
 const views = [
@@ -84,6 +84,28 @@ export default function AgentPage() {
     } catch (e: any) { setError(e.message); }
     finally { setAction(null); }
   }
+  async function refreshSource(id: string, updatedAt: string) {
+    setAction("approve"); setNotice(""); setError("");
+    try {
+      const result = await api<{status: string}>(`/api/v1/knowledge/refresh/${id}`, {
+        method: "POST", body: JSON.stringify({ source_updated_at: { [id]: updatedAt } }),
+      });
+      setNotice(`Enrichment ${result.status}.`);
+    } catch (e: any) { setError(e.message); }
+    finally { setAction(null); }
+  }
+
+  async function approveLink(p: Proposal) {
+    setAction("approve"); setError(""); setNotice("");
+    try {
+      await api(`/api/v1/agent/proposals/${p.id}/approve`, {
+        method: "POST", body: JSON.stringify({ source_updated_at: p.evidence?.source_updated_at }),
+      });
+      setNotice("Link approved.");
+      await load();
+    } catch (e: any) { setError(e.message); }
+    finally { setAction(null); }
+  }
   async function approve(p: Proposal, e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const draft = p.evidence?.draft;
@@ -147,6 +169,9 @@ export default function AgentPage() {
         {p.related_memory_id && <p className={styles.related}>Related memory <Link href={`/memories/${p.related_memory_id}`}>{p.related_title || "Open source"}</Link></p>}
         <p>{p.reason}</p>
         <div className={styles.actions}>
+          {p.proposal_type === "related" && p.evidence?.source_updated_at &&
+            <button className="button" disabled={busy} onClick={() => approveLink(p)}>Approve link</button>}
+          {p.proposal_type === "conflict" && <Link href="/imports">Review in Memory Inbox</Link>}
           {p.proposal_type === "duplicate" && (
             <button className="button" disabled={!!draftingId || busy} onClick={() => draft(p.id)}>
               {draftingId === p.id ? "Drafting…" : p.evidence?.draft ? "Regenerate draft" : "Draft consolidation"}
@@ -192,6 +217,13 @@ export default function AgentPage() {
               </div>
               <time className="meta" dateTime={run.created_at}>{dateText(run.created_at)}</time>
               {run.result && <span>{run.result.total} new {run.result.total === 1 ? "proposal" : "proposals"}</span>}
+              {run.result?.observed !== undefined && <span className="meta">
+                {run.result.observed} memories checked{run.result.has_more ? " · More in the next scan" : ""}
+              </span>}
+              {run.result?.drift?.map(item => <div key={item.memory_id}><Link href={`/memories/${item.memory_id}`}>
+                {item.reason} · Review source{item.model ? ` (${item.model})` : ""}
+              </Link> <button className="ghostButton" disabled={busy}
+                onClick={() => refreshSource(item.memory_id, item.updated_at)}>Refresh enrichment</button></div>)}
               {run.error_message && <p className="errorBox">{run.error_message}</p>}
             </div>
           ))}

@@ -81,6 +81,19 @@ def collect(conn):
         add("unresolved_candidates", "inbox", "Candidates are waiting for review",
             f'{row["n"]} candidates have been pending for at least seven days.', "/imports", "info")
 
+    for run in conn.execute("""
+        SELECT status, EXISTS (SELECT 1 FROM agent_proposals WHERE status='pending') AS pending
+        FROM agent_scan_runs WHERE trigger_type='scheduled'
+          AND status IN ('completed','failed') AND EXISTS (SELECT 1 FROM agent_scan_schedules WHERE enabled)
+        ORDER BY created_at DESC LIMIT 1
+    """):
+        if run["status"] == "failed":
+            add("agent_failure", "schedule", "Scheduled observation failed",
+                "Review the latest scan and check worker availability.", "/agent")
+        if run["pending"]:
+            add("agent_review", "pending", "Memory Agent findings await review",
+                "Check the supporting memories before accepting a suggestion.", "/agent", "info")
+
     # Backup artifacts describe the entire deployment, so show them only in Personal.
     if current_project_id() == DEFAULT_PROJECT_ID:
         for check in disaster_recovery.summary()["checks"]:

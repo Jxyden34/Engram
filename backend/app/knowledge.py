@@ -48,11 +48,23 @@ def _dt(value: Any):
         return None
 
 
-def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge"):
+def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge", *, expected_at: datetime | None = None):
     with connect() as conn:
-        memory = conn.execute("SELECT id, updated_at FROM memories WHERE id=%s AND deleted_at IS NULL", (memory_id,)).fetchone()
+        memory = conn.execute("""
+            SELECT id, updated_at FROM memories
+            WHERE id=%s AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE
+        """, (memory_id,)).fetchone()
         if not memory:
             return None
+        if expected_at is not None:
+            if expected_at != memory["updated_at"]:
+                raise HTTPException(status_code=409, detail="Source changed. Run a fresh scan.")
+            active = conn.execute("""
+                SELECT * FROM knowledge_enrichment WHERE memory_id=%s AND memory_updated_at=%s
+                  AND model_name=%s AND status IN ('queued','processing','ready')
+            """, (memory_id, expected_at, settings().chat_model)).fetchone()
+            if active:
+                return dict(active)
         row = conn.execute(
             """
             INSERT INTO knowledge_enrichment(memory_id,memory_updated_at,status,model_name,queued_at)
@@ -65,8 +77,16 @@ def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge"):
             (memory_id, memory["updated_at"], settings().chat_model),
         ).fetchone()
         conn.commit()
-    queue().enqueue("app.knowledge.enrich_memory_job", memory_id, actor, job_timeout="30m",
-                    meta={"project_id": current_project_id()})
+    try:
+        queue().enqueue("app.knowledge.enrich_memory_job", memory_id, actor, job_timeout="30m",
+                        meta={"project_id": current_project_id()})
+    except Exception:
+        with connect() as conn:
+            conn.execute("""
+                UPDATE knowledge_enrichment SET status='failed',error_message='Queue unavailable'
+                WHERE memory_id=%s AND queued_at=%s AND status='queued'
+            """, (memory_id, row["queued_at"]))
+        raise HTTPException(status_code=503, detail="Enrichment queue unavailable") from None
     return dict(row)
 
 
@@ -139,6 +159,12 @@ Content:\n{memory['content']}""")
         events = data.get("events", []) if isinstance(data, dict) else []
 
         with connect() as conn:
+            current = conn.execute("""
+                SELECT updated_at FROM memories WHERE id=%s AND deleted_at IS NULL
+                  AND archived_at IS NULL FOR UPDATE
+            """, (memory_id,)).fetchone()
+            if not current or current["updated_at"] != memory["updated_at"]:
+                return
             conn.execute("DELETE FROM memory_entity_links WHERE memory_id=%s", (memory_id,))
             conn.execute("DELETE FROM entity_relations WHERE source_memory_id=%s", (memory_id,))
             conn.execute("DELETE FROM events WHERE source_memory_id=%s", (memory_id,))

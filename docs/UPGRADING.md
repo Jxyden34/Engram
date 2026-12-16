@@ -289,3 +289,14 @@ The backend/worker image adds `poppler-utils` so scanned documents can be raster
 Upload a 1-page scanned PDF and verify it reaches **ready**, with searchable OCR text and a reviewable source document. Ordinary searchable PDFs should retain text without OCR. An encrypted PDF, an unreadable/blank scan or a scanned PDF above the **8-page / 12 MiB** OCR cap must show a clear document error and must not invent facts.
 
 The original file stays available under document permissions; candidate memory creation remains a separate human approval. A PDF containing some selectable text uses the existing text extraction and does not OCR its remaining image-only pages in this increment. Larger mixed-media PDFs require follow-up work tracked in [#197](https://github.com/Jxyden34/Engram/issues/197).
+
+## v3.7.2 candidate
+
+Apply `db/migrations/022_agent_observations.sql` after migration 021, before
+restarting the API, scheduler and workers. The existing project schedule controls
+observations. Each scheduled run checks up to 100 active memories, resumes after
+the previous batch and starts over once the project has been covered. Review
+source or model changes in **Agent → Scans & schedule**. Refreshing enrichment
+requires an explicit action and uses the configured model. To roll back, pause
+schedules and restore the previous application images. The additional column,
+index and notification types can remain in place.

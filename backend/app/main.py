@@ -1173,6 +1173,20 @@ def knowledge_entity_get(entity_id: UUID, request: Request, offset: int = 0, lim
     return knowledge.get_entity(str(entity_id), offset, limit)
 
 
+@app.post("/api/v1/knowledge/refresh/{memory_id}", status_code=202)
+def refresh_observed_source(memory_id: UUID, body: AgentApprove, request: Request):
+    principal = require(request, "memory:write")
+    if set(body.source_updated_at) != {memory_id} or body.title or body.content:
+        raise HTTPException(status_code=422, detail="Expected one source timestamp")
+    result = knowledge.queue_memory_enrichment(
+        str(memory_id), principal.actor, expected_at=body.source_updated_at[memory_id])
+    if not result:
+        raise HTTPException(status_code=404, detail="Source unavailable")
+    log(principal.actor, "knowledge.refresh", "memory", str(memory_id), request,
+        new_data={"model": result["model_name"], "status": result["status"]})
+    return {"status": result["status"]}
+
+
 @app.post("/api/v1/knowledge/enrich-all", status_code=202)
 def knowledge_enrich_all(request: Request):
     p = require(request, "memory:write")

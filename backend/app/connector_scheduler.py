@@ -1,3 +1,4 @@
+import logging
 import time
 
 from app.config import settings
@@ -9,12 +10,11 @@ from app.memory_agent import queue_due_scans
 def main():
     interval = max(settings().connector_scheduler_interval_seconds, 30)
     while True:
-        try:
-            queue_due_connectors()
-            queue_due_scans()
-            refresh_all()
-        except Exception as exc:
-            print(f"connector scheduler error: {exc}", flush=True)
+        for task in (queue_due_connectors, queue_due_scans, refresh_all):
+            try:
+                task()
+            except Exception:
+                logging.error("Scheduler task %s failed", task.__name__)
         time.sleep(interval)
 
 

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from app.chatgpt_import import _ollama_json
 from app.database import connect, current_project_id, project_job, project_scope
 from app import memories
+from app.config import settings
 
 
 def _consolidation_quotes(quotes, contents, status_code=502):
@@ -20,117 +21,164 @@ def _consolidation_quotes(quotes, contents, status_code=502):
 
 def scan() -> dict:
     """Create suggestions inside the active project; never change memories."""
-    counts = {}
     with connect() as conn:
-        counts['related'] = conn.execute("""
-            WITH pairs AS (
-              SELECT m.id AS first_id, n.id AS second_id, m.updated_at AS first_updated,
-                     n.updated_at AS second_updated, 1-(m.embedding <=> n.embedding) AS similarity
-              FROM memories m CROSS JOIN LATERAL (
-                SELECT id, embedding, updated_at FROM memories n
+        return _observe(conn, scheduled=False)
+
+
+def _observe(conn, *, scheduled):
+    conn.execute("SET LOCAL statement_timeout='45s'")
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                 ("agent:" + current_project_id(),))
+    cursor = None
+    if not scheduled:
+        previous = conn.execute("""
+            SELECT result->>'next_cursor' AS cursor FROM agent_scan_runs
+            WHERE trigger_type='manual' AND status='completed'
+            ORDER BY created_at DESC LIMIT 1
+        """).fetchone()
+        cursor = previous["cursor"] if previous else None
+    if scheduled:
+        schedule = conn.execute("""
+            SELECT last_memory_id FROM agent_scan_schedules WHERE enabled FOR UPDATE
+        """).fetchone()
+        if not schedule:
+            return {"created": {}, "total": 0, "skipped": "Schedule disabled"}
+        cursor = schedule["last_memory_id"]
+    rows = conn.execute("""
+        SELECT id FROM memories
+        WHERE deleted_at IS NULL AND archived_at IS NULL
+          AND (valid_from IS NULL OR valid_from<=now()) AND (valid_to IS NULL OR valid_to>now())
+          AND (%s::uuid IS NULL OR id > %s)
+        ORDER BY id LIMIT %s
+    """, (cursor, cursor, 101 if scheduled else 501)).fetchall()
+    size = 100 if scheduled else 500
+    batch = [row["id"] for row in rows[:size]]
+    if scheduled:
+        conn.execute("UPDATE agent_scan_schedules SET last_memory_id=%s WHERE enabled",
+                     (batch[-1] if len(rows) > size else None,))
+    counts = {}
+    counts['related'] = conn.execute("""
+        WITH pairs AS (
+          SELECT m.id AS first_id, n.id AS second_id, m.updated_at AS first_updated,
+                 n.updated_at AS second_updated, 1-(m.embedding <=> n.embedding) AS similarity
+          FROM memories m CROSS JOIN LATERAL (
+            SELECT id, embedding, updated_at FROM memories n
+            WHERE n.id > m.id AND n.deleted_at IS NULL AND n.archived_at IS NULL AND n.embedding IS NOT NULL
+              AND (n.valid_from IS NULL OR n.valid_from <= now()) AND (n.valid_to IS NULL OR n.valid_to > now())
+              AND 1-(m.embedding <=> n.embedding) >= 0.65
+              AND 1-(m.embedding <=> n.embedding) < 0.94
+              AND NOT EXISTS (SELECT 1 FROM memory_relations r WHERE
+                (r.from_memory_id=m.id AND r.to_memory_id=n.id) OR (r.from_memory_id=n.id AND r.to_memory_id=m.id))
+            ORDER BY n.embedding <=> m.embedding LIMIT 1
+          ) n
+          WHERE m.id=ANY(%s::uuid[]) AND m.embedding IS NOT NULL
+            AND (m.valid_to IS NULL OR m.valid_to > now())
+          ORDER BY m.updated_at DESC LIMIT 500
+        )
+        INSERT INTO agent_proposals(proposal_type,memory_id,related_memory_id,reason,evidence)
+        SELECT 'related', first_id, second_id,
+          'These memories cover similar topics. Read both before approving a connection.',
+          jsonb_build_object('similarity',similarity,'source_updated_at',
+            jsonb_build_object(first_id::text,first_updated,second_id::text,second_updated))
+        FROM pairs WHERE similarity >= 0.65 AND similarity < 0.94
+        ON CONFLICT (project_id,proposal_type,memory_id,related_memory_id) DO UPDATE
+          SET evidence=EXCLUDED.evidence,reason=EXCLUDED.reason
+          WHERE agent_proposals.status='pending' AND agent_proposals.evidence IS DISTINCT FROM EXCLUDED.evidence
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["missing_provenance"] = conn.execute("""
+        INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
+        SELECT 'missing_provenance', id,
+               'Imported memory has no source reference; review its provenance.',
+               jsonb_build_object('source_type', source_type)
+        FROM memories
+        WHERE id=ANY(%s::uuid[]) AND source_type <> 'manual' AND source_ref IS NULL
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["stale"] = conn.execute("""
+        INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
+        SELECT 'stale', id,
+               'Memory has not been updated for two years; check whether it is still true.',
+               jsonb_build_object('updated_at', updated_at)
+        FROM memories
+        WHERE id=ANY(%s::uuid[]) AND valid_to IS NULL
+          AND updated_at < now() - interval '2 years'
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["low_confidence"] = conn.execute("""
+        INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
+        SELECT 'low_confidence', id,
+               'This memory has low confidence; check the original source before relying on it.',
+               jsonb_build_object('confidence', confidence)
+        FROM memories
+        WHERE id=ANY(%s::uuid[]) AND confidence < 0.5
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["conflict"] = conn.execute("""
+        INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
+        SELECT DISTINCT ON (nearest_memory_id) 'conflict', nearest_memory_id,
+               'An imported candidate conflicts with this memory; review it in Memory Inbox.',
+               jsonb_build_object('candidate_id', id)
+        FROM candidate_memories
+        WHERE status='pending' AND comparison='conflicts' AND nearest_memory_id=ANY(%s::uuid[])
+          AND EXISTS (SELECT 1 FROM memories m WHERE m.id=nearest_memory_id AND m.deleted_at IS NULL AND m.archived_at IS NULL)
+        ORDER BY nearest_memory_id, created_at DESC
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["conflict"] += conn.execute("""
+        INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
+        SELECT DISTINCT ON (nearest_memory_id) 'conflict', nearest_memory_id,
+               'A document candidate conflicts with this memory; review it in Memory Inbox.',
+               jsonb_build_object('candidate_id', id, 'source', 'document')
+        FROM document_candidate_memories
+        WHERE status='pending' AND comparison='conflicts' AND nearest_memory_id=ANY(%s::uuid[])
+          AND EXISTS (SELECT 1 FROM memories m WHERE m.id=nearest_memory_id AND m.deleted_at IS NULL AND m.archived_at IS NULL)
+        ORDER BY nearest_memory_id, created_at DESC
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    counts["duplicate"] = conn.execute("""
+        WITH pairs AS (
+            SELECT m.id AS memory_id, n.id AS related_memory_id,
+                   1 - (m.embedding <=> n.embedding) AS similarity
+            FROM memories m
+            CROSS JOIN LATERAL (
+                SELECT id, embedding FROM memories n
                 WHERE n.id > m.id AND n.deleted_at IS NULL AND n.archived_at IS NULL AND n.embedding IS NOT NULL
-                  AND (n.valid_to IS NULL OR n.valid_to > now())
-                  AND 1-(m.embedding <=> n.embedding) >= 0.65
-                  AND 1-(m.embedding <=> n.embedding) < 0.94
-                  AND NOT EXISTS (SELECT 1 FROM memory_relations r WHERE
-                    (r.from_memory_id=m.id AND r.to_memory_id=n.id) OR (r.from_memory_id=n.id AND r.to_memory_id=m.id))
+                  AND (n.valid_from IS NULL OR n.valid_from<=now()) AND (n.valid_to IS NULL OR n.valid_to>now())
                 ORDER BY n.embedding <=> m.embedding LIMIT 1
-              ) n
-              WHERE m.deleted_at IS NULL AND m.archived_at IS NULL AND m.embedding IS NOT NULL
-                AND (m.valid_to IS NULL OR m.valid_to > now())
-              ORDER BY m.updated_at DESC LIMIT 500
-            )
-            INSERT INTO agent_proposals(proposal_type,memory_id,related_memory_id,reason,evidence)
-            SELECT 'related', first_id, second_id,
-              'These memories cover similar topics. Read both before approving a connection.',
-              jsonb_build_object('similarity',similarity,'source_updated_at',
-                jsonb_build_object(first_id::text,first_updated,second_id::text,second_updated))
-            FROM pairs WHERE similarity >= 0.65 AND similarity < 0.94
-            ON CONFLICT (project_id,proposal_type,memory_id,related_memory_id) DO UPDATE
-              SET evidence=EXCLUDED.evidence,reason=EXCLUDED.reason
-              WHERE agent_proposals.status='pending' AND agent_proposals.evidence IS DISTINCT FROM EXCLUDED.evidence
-            RETURNING id
-        """).rowcount
-        counts["missing_provenance"] = conn.execute("""
-            INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
-            SELECT 'missing_provenance', id,
-                   'Imported memory has no source reference; review its provenance.',
-                   jsonb_build_object('source_type', source_type)
-            FROM memories
-            WHERE deleted_at IS NULL AND archived_at IS NULL AND source_type <> 'manual' AND source_ref IS NULL
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        counts["stale"] = conn.execute("""
-            INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
-            SELECT 'stale', id,
-                   'Memory has not been updated for two years; check whether it is still true.',
-                   jsonb_build_object('updated_at', updated_at)
-            FROM memories
-            WHERE deleted_at IS NULL AND archived_at IS NULL AND valid_to IS NULL
-              AND updated_at < now() - interval '2 years'
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        counts["low_confidence"] = conn.execute("""
-            INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
-            SELECT 'low_confidence', id,
-                   'This memory has low confidence; check the original source before relying on it.',
-                   jsonb_build_object('confidence', confidence)
-            FROM memories
-            WHERE deleted_at IS NULL AND archived_at IS NULL AND confidence < 0.5
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        counts["conflict"] = conn.execute("""
-            INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
-            SELECT DISTINCT ON (nearest_memory_id) 'conflict', nearest_memory_id,
-                   'An imported candidate conflicts with this memory; review it in Memory Inbox.',
-                   jsonb_build_object('candidate_id', id)
-            FROM candidate_memories
-            WHERE status='pending' AND comparison='conflicts' AND nearest_memory_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM memories m WHERE m.id=nearest_memory_id AND m.deleted_at IS NULL AND m.archived_at IS NULL)
-            ORDER BY nearest_memory_id, created_at DESC
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        counts["conflict"] += conn.execute("""
-            INSERT INTO agent_proposals(proposal_type, memory_id, reason, evidence)
-            SELECT DISTINCT ON (nearest_memory_id) 'conflict', nearest_memory_id,
-                   'A document candidate conflicts with this memory; review it in Memory Inbox.',
-                   jsonb_build_object('candidate_id', id, 'source', 'document')
-            FROM document_candidate_memories
-            WHERE status='pending' AND comparison='conflicts' AND nearest_memory_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM memories m WHERE m.id=nearest_memory_id AND m.deleted_at IS NULL AND m.archived_at IS NULL)
-            ORDER BY nearest_memory_id, created_at DESC
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        counts["duplicate"] = conn.execute("""
-            WITH pairs AS (
-                SELECT m.id AS memory_id, n.id AS related_memory_id,
-                       1 - (m.embedding <=> n.embedding) AS similarity
-                FROM memories m
-                CROSS JOIN LATERAL (
-                    SELECT id, embedding FROM memories n
-                    WHERE n.id > m.id AND n.deleted_at IS NULL AND n.archived_at IS NULL AND n.embedding IS NOT NULL
-                      AND (n.valid_from IS NULL OR n.valid_from<=now()) AND (n.valid_to IS NULL OR n.valid_to>now())
-                    ORDER BY n.embedding <=> m.embedding LIMIT 1
-                ) n
-                WHERE m.deleted_at IS NULL AND m.archived_at IS NULL AND m.embedding IS NOT NULL
-                  AND (m.valid_from IS NULL OR m.valid_from<=now()) AND (m.valid_to IS NULL OR m.valid_to>now())
-                ORDER BY m.updated_at DESC LIMIT 500
-            )
-            INSERT INTO agent_proposals(proposal_type, memory_id, related_memory_id, reason, evidence)
-            SELECT 'duplicate', memory_id, related_memory_id,
-                   'These memories are semantically similar; review before consolidating.',
-                   jsonb_build_object('similarity', similarity)
-            FROM pairs WHERE similarity >= 0.94
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        """).rowcount
-        conn.commit()
-    return {"created": counts, "total": sum(counts.values())}
+            ) n
+            WHERE m.id=ANY(%s::uuid[]) AND m.embedding IS NOT NULL
+              AND (m.valid_from IS NULL OR m.valid_from<=now()) AND (m.valid_to IS NULL OR m.valid_to>now())
+            ORDER BY m.updated_at DESC LIMIT 500
+        )
+        INSERT INTO agent_proposals(proposal_type, memory_id, related_memory_id, reason, evidence)
+        SELECT 'duplicate', memory_id, related_memory_id,
+               'These memories are semantically similar; review before consolidating.',
+               jsonb_build_object('similarity', similarity)
+        FROM pairs WHERE similarity >= 0.94
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    """, (batch,)).rowcount
+    drift = conn.execute("""
+        SELECT m.id, k.status, k.model_name, k.memory_updated_at, m.updated_at
+        FROM memories m JOIN knowledge_enrichment k ON k.memory_id=m.id
+        WHERE m.id=ANY(%s::uuid[]) AND (k.status='failed' OR
+            (k.status='ready' AND (k.memory_updated_at < m.updated_at OR k.model_name IS DISTINCT FROM %s)))
+        ORDER BY m.id LIMIT 20
+    """, (batch, settings().chat_model)).fetchall()
+    return {"created": counts, "total": sum(counts.values()), "observed": len(batch),
+            "has_more": len(rows) > size, "model_calls": 0,
+            "next_cursor": str(batch[-1]) if len(rows) > size else None,
+            "drift": [{"memory_id": str(r["id"]), "model": r["model_name"],
+                       "updated_at": r["updated_at"].isoformat(),
+                       "reason": "Enrichment failed" if r["status"] == "failed" else
+                       "Source changed" if r["memory_updated_at"] < r["updated_at"] else "Model changed"}
+                      for r in drift]}
 
 
 def list_proposals(status: str = "pending", limit: int = 100) -> list[dict]:
@@ -269,6 +317,7 @@ def draft_consolidation(proposal_id: str) -> dict:
         draft = {"safe_to_merge": True, "title": title, "content": content, "reason": reason, "quotes": quotes}
     else:
         draft = {"safe_to_merge": False, "reason": reason or "The memories need separate review."}
+    draft["model"] = settings().chat_model
     draft["source_memory_ids"] = [str(row["memory_id"]), str(row["related_memory_id"])]
     draft["source_updated_at"] = [row["first_updated"].isoformat(), row["second_updated"].isoformat()]
 
@@ -301,30 +350,33 @@ def run_scan(run_id: str) -> dict:
     with connect() as conn:
         row = conn.execute("""
             UPDATE agent_scan_runs SET status='running', started_at=now()
-            WHERE id=%s AND status='queued' RETURNING id
+            WHERE id=%s AND status='queued' RETURNING trigger_type
         """, (run_id,)).fetchone()
         if not row:
+            previous = conn.execute("""
+                SELECT result FROM agent_scan_runs WHERE id=%s AND status='completed'
+            """, (run_id,)).fetchone()
+            if previous:
+                return previous["result"]
             raise ValueError("Queued agent scan not found in this project")
         conn.commit()
     try:
-        result = scan()
-    except Exception as exc:
         with connect() as conn:
+            result = _observe(conn, scheduled=row["trigger_type"] == "scheduled")
             conn.execute("""
                 UPDATE agent_scan_runs
-                SET status='failed', error_message=%s, completed_at=now()
+                SET status='completed', result=%s::jsonb, completed_at=now()
                 WHERE id=%s
-            """, (str(exc)[:1000], run_id))
-            conn.commit()
+            """, (json.dumps(result), run_id))
+            return result
+    except Exception:
+        with connect() as conn:
+            conn.execute("""
+                UPDATE agent_scan_runs SET status='failed', completed_at=now(),
+                    error_message='Observation failed. Retry after checking the worker.'
+                WHERE id=%s AND status='running'
+            """, (run_id,))
         raise
-    with connect() as conn:
-        conn.execute("""
-            UPDATE agent_scan_runs
-            SET status='completed', result=%s::jsonb, completed_at=now()
-            WHERE id=%s
-        """, (json.dumps(result), run_id))
-        conn.commit()
-    return result
 
 
 @project_job
@@ -380,6 +432,16 @@ def queue_due_scans() -> int:
                 """, (project_id,)).fetchone()
                 if not schedule:
                     continue
+                conn.execute("""
+                    UPDATE agent_scan_runs SET status='failed', completed_at=now(),
+                        error_message='Worker deadline expired.'
+                    WHERE status IN ('queued','running')
+                      AND coalesce(started_at,created_at) < now()-interval '35 minutes'
+                """)
+                if conn.execute("""
+                    SELECT 1 FROM agent_scan_runs WHERE status IN ('queued','running') LIMIT 1
+                """).fetchone():
+                    continue
                 run = conn.execute("""
                     INSERT INTO agent_scan_runs(trigger_type) VALUES ('scheduled') RETURNING id
                 """).fetchone()
@@ -397,13 +459,16 @@ def queue_due_scans() -> int:
                     job_timeout="30m", meta={"project_id": project_id},
                 )
                 queued += 1
-            except Exception as exc:
+            except Exception:
                 with connect() as conn:
                     conn.execute("""
                         UPDATE agent_scan_runs
-                        SET status='failed', error_message=%s, completed_at=now()
-                        WHERE id=%s
-                    """, (str(exc)[:1000], run["id"]))
-                    conn.commit()
-                raise
+                        SET status='failed', error_message='Queue unavailable. Retrying in 15 minutes.', completed_at=now()
+                        WHERE id=%s AND status='queued'
+                    """, (run["id"],))
+                    conn.execute("""
+                        UPDATE agent_scan_schedules SET next_scan_at=now()+interval '15 minutes'
+                        WHERE enabled
+                    """)
+                continue
     return queued

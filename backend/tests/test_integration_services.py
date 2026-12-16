@@ -361,13 +361,38 @@ def test_agent_schedule_queues_and_records_project_scan():
     with project_scope(project_id):
         runs = list_runs()
         assert len(runs) == 1 and runs[0]["status"] == "queued"
-        assert run_scan(str(runs[0]["id"]))["created"]["missing_provenance"] == 1
+        with connect() as conn:
+            conn.execute("UPDATE agent_scan_schedules SET next_scan_at=now()-interval '1 minute'")
+        with patch("app.connectors.queue") as queued:
+            assert queue_due_scans() == 0
+            queued.assert_not_called()
+        with patch("app.memory_agent._ollama_json", side_effect=TimeoutError):
+            result = run_scan(str(runs[0]["id"]))
+        assert result["created"]["missing_provenance"] == 1
+        assert result["model_calls"] == 0 and result["observed"] == 1
+        assert run_scan(str(runs[0]["id"])) == result
         assert list_runs()[0]["status"] == "completed"
         assert get_schedule()["next_scan_at"] is not None
+        with patch("app.connectors.queue", side_effect=ConnectionError("private queue detail")):
+            assert queue_due_scans() == 0
+        assert list_runs()[0]["status"] == "failed"
+        assert "private queue detail" not in list_runs()[0]["error_message"]
+        with connect() as conn:
+            conn.execute("""
+                INSERT INTO memories(title,content,source_type,created_by,updated_by)
+                SELECT 'Agent CI','Check provenance','document_import','ci','ci'
+                FROM generate_series(1,104)
+            """)
+        from app.memory_agent import create_run
+        batches = [run_scan(str(create_run("scheduled")["id"])) for _ in range(2)]
+        assert [batch["observed"] for batch in batches] == [100, 5]
+        assert sum(batch["total"] for batch in batches) == 104
+        set_schedule(False, 24)
+        assert run_scan(str(create_run("scheduled")["id"]))["skipped"] == "Schedule disabled"
     assert all(str(run["id"]) != str(runs[0]["id"]) for run in list_runs())
     with project_scope(project_id):
         with connect() as conn:
-            conn.execute("DELETE FROM agent_proposals WHERE memory_id=%s", (memory_id,))
+            conn.execute("DELETE FROM memories WHERE project_id=%s", (project_id,))
             conn.execute("DELETE FROM agent_scan_runs WHERE project_id=%s", (project_id,))
             conn.execute("DELETE FROM agent_scan_schedules WHERE project_id=%s", (project_id,))
             conn.execute("DELETE FROM memories WHERE id=%s", (memory_id,))
