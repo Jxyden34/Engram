@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius,eventsForEntity,timelineEventCounts,graphClusters} from './graph.ts';
+import {filterGraph,layoutGraph,graphBounds,matchesEntity,nodeRadius,eventsForEntity,timelineEventCounts,timelineEventPage,GRAPH_TIMELINE_SAMPLE_LIMIT,graphClusters} from './graph.ts';
 const node=(id,type='concept',count=1)=>({id,name:id,entity_type:type,memory_count:count});
 const edge=(id,a,b,confidence=.95)=>({id,from_entity_id:a,to_entity_id:b,relation_type:'relates to',confidence});
 const graph={nodes:[node('alpha','project'),{...node('beta','server'),aliases:['homelab']},node('gamma','server'),node('isolated')],edges:[edge('a','alpha','beta'),edge('b','beta','gamma',.6),edge('broken','alpha','missing')]};
@@ -67,7 +67,30 @@ test('timeline overlay uses explicit project event links, not title substring gu
  assert.deepEqual(eventsForEntity(events,nodes[1]).map(x=>x.id),['unrelated']);
  assert.deepEqual([...timelineEventCounts(events,nodes)], [['a',2],['b',1]]);
  assert.deepEqual(eventsForEntity(events,null),[]);
- assert.deepEqual(eventsForEntity(events,nodes[0],1).map(x=>x.id),['exact']);
+});
+
+test('timeline pages expose every linked event in the bounded sample in stable order',()=>{
+ const entity=node('alpha');
+ const input=Array.from({length:GRAPH_TIMELINE_SAMPLE_LIMIT},(_,i)=>({
+  id:String(i).padStart(3,'0'),
+  title:'Event',
+  event_type:'note',
+  occurred_at: i < 2 ? null : new Date(Date.UTC(2026,11,5,0,i)).toISOString(),
+  entities:i===3?['unrelated']:['alpha'],
+ })).reverse();
+ const events=eventsForEntity(input,entity);
+ assert.equal(events.length,GRAPH_TIMELINE_SAMPLE_LIMIT-1);
+ assert.equal(events.length,timelineEventCounts(input,[entity]).get(entity.id));
+ const first=timelineEventPage(events,0);
+ const last=timelineEventPage(events,first.pageCount-1);
+ const pageIds=Array.from({length:first.pageCount},(_,i)=>timelineEventPage(events,i).events.map(e=>e.id)).flat();
+ assert.deepEqual(pageIds,Array.from({length:GRAPH_TIMELINE_SAMPLE_LIMIT-2},(_,i)=>i+2).reverse()
+  .filter(i=>i!==3).concat(0,1).map(i=>String(i).padStart(3,'0')));
+ assert.equal(new Set(pageIds).size,events.length);
+ assert.deepEqual([first.first,first.last,last.first,last.last],[1,15,196,199]);
+ assert.equal(timelineEventPage(events,-2).page,0);
+ assert.equal(timelineEventPage(events,999).page,first.pageCount-1);
+ assert.deepEqual(timelineEventPage([],1),{events:[],page:0,pageCount:0,total:0,first:0,last:0});
 });
 
 test('graph clusters include only connected project-scoped sample nodes',()=>{

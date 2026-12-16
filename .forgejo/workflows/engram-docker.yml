@@ -167,6 +167,6 @@ jobs:
             -H "Authorization: token $STAGING_STATUS_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @/tmp/staging-status.json \
-            "$FORGEJO_PRIVATE_URL/api/v1/repos/jxyden34/Engram-git-mirror/statuses/$BUILD_SHA" \
+            "$FORGEJO_PRIVATE_URL/api/v1/repos/jxyden34/Engram-Local-Builder/statuses/$BUILD_SHA" \
             >/dev/null
           echo "Recorded Forgejo staging status: $state for $BUILD_SHA"
