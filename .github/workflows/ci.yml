@@ -303,7 +303,7 @@ jobs:
           fi
 
       - name: Build object storage helper images
-        run: docker compose build object-backup minio-init
+        run: docker compose build --build-arg LIBRARY_REGISTRY=mirror.gcr.io object-backup minio-init
 
       - name: Smoke test S3 bucket initialization
         run: |
@@ -314,14 +314,14 @@ jobs:
 
       - name: Build application images
         run: >
-          docker compose build
+          docker compose build --build-arg LIBRARY_REGISTRY=mirror.gcr.io
           api worker connector-scheduler web
           db-backup dr-monitor
 
       - name: Verify Community and Commercial artifacts
         run: |
-          docker build -t engram-community --build-arg ENGRAM_EDITION=community backend
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-community --build-arg ENGRAM_EDITION=community backend
           docker run --rm engram-community python -c "from pathlib import Path; from app.edition import get_edition; assert get_edition() == 'community'; assert not Path('/srv/app/commercial').exists(); assert not Path('/srv/scripts/commercial_license.py').exists()"
-          docker build -t engram-commercial --build-arg ENGRAM_EDITION=commercial backend
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-commercial --build-arg ENGRAM_EDITION=commercial backend
           docker run --rm engram-commercial python -c "from pathlib import Path; from app.edition import get_edition; assert get_edition() == 'commercial'; assert Path('/srv/app/commercial/licensing.py').is_file(); assert not Path('/srv/scripts/commercial_license.py').exists()"
-          docker build -t engram-licence-owner -f backend/owner/Dockerfile backend
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-licence-owner -f backend/owner/Dockerfile backend

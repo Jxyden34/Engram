@@ -28,8 +28,8 @@ jobs:
       - name: Build exact-commit application images
         run: |
           set -euo pipefail
-          docker build --pull --tag "$IMAGE_PREFIX-api:$IMAGE_SHA" backend
-          docker build --pull --tag "$IMAGE_PREFIX-web:$IMAGE_SHA" web
+          docker build --pull --build-arg LIBRARY_REGISTRY=mirror.gcr.io --tag "$IMAGE_PREFIX-api:$IMAGE_SHA" backend
+          docker build --pull --build-arg LIBRARY_REGISTRY=mirror.gcr.io --tag "$IMAGE_PREFIX-web:$IMAGE_SHA" web
           docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}'
           docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}'
 
@@ -41,7 +41,7 @@ jobs:
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/work" -w /work \
-            aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-api.sarif \
+            mirror.gcr.io/aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-api.sarif \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
             "$IMAGE_PREFIX-api:$IMAGE_SHA"
 
@@ -53,7 +53,7 @@ jobs:
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/work" -w /work \
-            aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-web.sarif \
+            mirror.gcr.io/aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-web.sarif \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
             "$IMAGE_PREFIX-web:$IMAGE_SHA"
 

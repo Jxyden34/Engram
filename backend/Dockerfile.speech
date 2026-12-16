@@ -1,5 +1,6 @@
+ARG LIBRARY_REGISTRY=docker.io
 # Optional build only. The running worker never downloads software or model weights.
-FROM python:3.15-slim AS builder
+FROM ${LIBRARY_REGISTRY}/library/python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends curl cmake g++ make
 WORKDIR /build
 RUN curl -fsSL -o source.tar.gz https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/96ec4d9823e9d0211944172da35f9f29134af990 \
