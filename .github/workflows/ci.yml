@@ -93,7 +93,9 @@ jobs:
 
     services:
       postgres:
-        image: "pgvector/pgvector:0.8.6-pg18-trixie@sha256:78bf48b801e792f99e3ac62b5036fd3876e9be48afda16c1e331af1c75ceb2ff"
+        # Hosted runners may be rate-limited before any workflow step runs.
+        # The registry mirror serves the same immutable service digests.
+        image: "mirror.gcr.io/pgvector/pgvector:0.8.6-pg18-trixie@sha256:78bf48b801e792f99e3ac62b5036fd3876e9be48afda16c1e331af1c75ceb2ff"
         env:
           POSTGRES_DB: engram
           POSTGRES_USER: engram
@@ -107,7 +109,7 @@ jobs:
           --health-retries 10
 
       redis:
-        image: "redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0"
+        image: "mirror.gcr.io/library/redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0"
         ports:
           - 6379:6379
         options: >-
@@ -288,8 +290,17 @@ jobs:
 
       - name: Verify external runtime images are pullable
         run: |
-          docker compose pull db redis ollama gateway minio
-          docker pull docker.io/pgsty/mc@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
+          set -euo pipefail
+          mc=$(awk '/^FROM docker.io\/pgsty\/mc@sha256:/ {print $2}' ops/minio-init/Dockerfile)
+          [[ "$mc" =~ ^docker.io/pgsty/mc@sha256:[0-9a-f]{64}$ ]]
+          if ! (docker compose pull db redis ollama gateway minio && docker pull "$mc") >"$RUNNER_TEMP/pull.log" 2>&1; then
+            cat "$RUNNER_TEMP/pull.log"
+            grep -Eqi '429|too many requests|failed to authorize|authentication required' "$RUNNER_TEMP/pull.log" || exit 1
+            echo "::warning::Docker Hub throttled or refused a public pull. Retrying identical digests on mirror.gcr.io."
+            python scripts/ci-image-mirror.py
+            docker compose pull db redis ollama gateway minio
+            docker pull "mirror.gcr.io/${mc#docker.io/}"
+          fi
 
       - name: Build object storage helper images
         run: docker compose build object-backup minio-init
