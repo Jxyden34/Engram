@@ -28,7 +28,7 @@
       }
     },
     "owner": "jxyden34",
-    "runtimeVersion": "2.7.0-alpha1-native3",
+    "runtimeVersion": "3.7.2-native1",
     "scheme": "engram",
     "updates": {
       "url": "https://u.expo.dev/4bfa32da-3316-4752-aa52-605ded14d3c2"
@@ -41,14 +41,17 @@
             "enabled": true,
             "singleShareMimeTypes": [
               "text/plain",
-              "text/uri-list"
+              "text/uri-list",
+              "image/jpeg",
+              "image/png"
             ]
           },
           "ios": {
             "enabled": true,
             "activationRule": {
               "supportsText": true,
-              "supportsWebUrlWithMaxCount": 1
+              "supportsWebUrlWithMaxCount": 1,
+              "supportsImageWithMaxCount": 1
             }
           }
         }
@@ -58,6 +61,14 @@
         {
           "speechRecognitionPermission": "Allow Engram to turn your speech into an editable memory draft.",
           "microphonePermission": "Allow Engram to capture speech for a memory you review before saving."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Take a photo to review and upload to your selected Engram project.",
+          "photosPermission": "Choose a photo for text recognition in your selected Engram project.",
+          "microphonePermission": false
         }
       ]
     ]

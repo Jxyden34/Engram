@@ -10,9 +10,10 @@ import MemoryDetail from './src/MemoryDetail';
 import Ask from './src/Ask';
 import Inbox from './src/Inbox';
 import Notifications from './src/Notifications';
-import Timeline from './src/Timeline';
+import Timeline from './src/TimelineScreen';
 import type { TimelineEvent } from './src/timeline';
 import { clearOfflineTimeline } from './src/timelineCache';
+import PhotoCapture from './src/PhotoCapture';
 import VoiceCapture from './src/VoiceCapture';
 import { captureTemplates } from './src/memoryTools';
 import appConfig from './app.json';
@@ -67,6 +68,7 @@ export default function App() {
   const captureInput = useRef<TextInput>(null);
   const [inboxTitle, setInboxTitle] = useState('');
   const [inboxContent, setInboxContent] = useState('');
+  const [sharedPhoto, setSharedPhoto] = useState('');
   const [incomingShare, setIncomingShare] = useState('');
   const inboxComposer = useRef({ title: '', content: '' });
   const editing = useRef<CaptureDraft | null>(null);
@@ -82,7 +84,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session || !['ios', 'android'].includes(Platform.OS)) {
-      setIncomingShare('');
+      setIncomingShare(''); setSharedPhoto('');
       return;
     }
     let active = true;
@@ -90,6 +92,15 @@ export default function App() {
       try {
         const Sharing = await import('expo-sharing');
         const items = Sharing.getSharedPayloads();
+        if (items.length === 1 && items[0].shareType === 'image') {
+          const [photo] = await Sharing.getResolvedSharedPayloadsAsync();
+          if (active && photo?.contentUri && /^(file|content):/.test(photo.contentUri)) {
+            setSharedPhoto(photo.contentUri);
+            setTab('Capture');
+            setIncomingShare('');
+          }
+          return;
+        }
         const text = items
           .filter(item => item.shareType === 'text' || item.shareType === 'url')
           .map(item => item.value.trim()).filter(Boolean).join('\n');
@@ -104,7 +115,7 @@ export default function App() {
       if (state === 'active') readIncomingShare();
     });
     return () => { active = false; link.remove(); foreground.remove(); };
-  }, [session?.token]);
+  }, [session?.token, session?.projectId]);
 
   function changeTitle(value: string) { composer.current.title = value; setTitle(value); }
   function changeContent(value: string) { composer.current.content = value; setContent(value); }
@@ -136,6 +147,14 @@ export default function App() {
     else { stopEditing(); changeTitle(''); changeContent(''); }
   }
 
+  async function discardIncomingShare() {
+    if (!['ios', 'android'].includes(Platform.OS)) return;
+    const sharing = await import('expo-sharing');
+    sharing.clearSharedPayloads();
+    setSharedPhoto('');
+    setIncomingShare('');
+  }
+
   async function clearSession(current: Session) {
     if (clearing.current) return clearing.current;
     clearing.current = (async () => {
@@ -144,6 +163,7 @@ export default function App() {
         changeInboxTitle(''); changeInboxContent('');
       }
       await keepComposer(current);
+      await discardIncomingShare().catch(() => setError('Could not clear incoming share. Remove it before signing in again.'));
       await SecureStore.deleteItemAsync(KEY);
       activeScope.current = '';
       setSession(null); setProjects([]); setMemories([]); setOfflineLibrary({ items: [], savedAt: null }); setUsingOffline(false); setProposals([]); setReviewed([]); setRuns([]); setReviewId(null); setReviewSources([]); setSelected(null); setResults(null);
@@ -233,6 +253,7 @@ export default function App() {
     if (!session) return;
     await act(async () => {
       await keepComposer(session);
+      if (session.projectId !== id) await discardIncomingShare();
       const next = { ...session, projectId: id, projectName: projects.find(project => project.id === id)?.name || '' };
       await SecureStore.setItemAsync(KEY, JSON.stringify(next));
       setSession(next); setTab('Capture'); setCaptureMessage('');
@@ -445,6 +466,13 @@ export default function App() {
         {!!editingId && <Text style={styles.hint}>Editing a saved draft</Text>}
         <ScrollView horizontal style={styles.filterRow} contentContainerStyle={styles.filterContent} showsHorizontalScrollIndicator={false}>{captureTemplates.map(template => <Pressable key={template.name} style={styles.chip} disabled={busy} accessibilityRole="button" accessibilityLabel={`${template.name} capture template`} onPress={() => seedCapture(template.title, template.content)}><Text style={styles.chipText}>＋ {template.name}</Text></Pressable>)}</ScrollView>
         <TextInput ref={captureInput} style={[styles.input, styles.multiline]} value={content} onChangeText={value => { changeContent(value); setCaptureMessage(''); }} placeholder="What should Engram remember?" placeholderTextColor={colors.muted} multiline textAlignVertical="top" maxLength={1200} accessibilityLabel="Capture text" />
+        <PhotoCapture key={JSON.stringify([session.token, session.projectId, sharedPhoto])}
+          project={session.projectName || 'Personal'} disabled={busy} sharedUri={sharedPhoto}
+          upload={body => call(session, '/api/v1/documents/photos', 'POST', body)}
+          clearShare={() => {
+            setSharedPhoto('');
+            void import('expo-sharing').then(module => module.clearSharedPayloads()).catch(() => setError('Could not clear the shared photo.'));
+          }} />
         <VoiceCapture key={`${session.token}:${session.projectId}`} content={content} onContent={changeContent} onKeyboard={() => captureInput.current?.focus()} disabled={busy} />
         <TextInput style={styles.input} value={title} onChangeText={changeTitle} placeholder="Title (optional)" placeholderTextColor={colors.muted} maxLength={100} accessibilityLabel="Capture title" />
         <Pressable style={styles.primary} disabled={busy || (!content.trim() && !title.trim())} onPress={capture} accessibilityRole="button"><Text style={styles.primaryText}>Save capture</Text></Pressable>

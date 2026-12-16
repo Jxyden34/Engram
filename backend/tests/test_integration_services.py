@@ -468,6 +468,13 @@ def test_agent_draft_is_review_only_and_project_scoped():
         draft_consolidation(proposal_id)
     assert exc.value.status_code == 404
     with project_scope(project_id):
+        before = list_proposals()[0]
+        with patch("app.memory_agent._ollama_json", side_effect=TimeoutError("private provider details")):
+            with pytest.raises(HTTPException) as unavailable:
+                draft_consolidation(proposal_id)
+        assert unavailable.value.status_code == 503
+        assert "private" not in unavailable.value.detail
+        assert list_proposals()[0] == before
         with patch('app.memory_agent._ollama_json', return_value={
             'safe_to_merge': True, 'title':'Bad draft', 'content':'Invented summary', 'reason':'Test',
             'quotes':[{'source':1,'quote':'Original fact A'},{'source':2,'quote':'Invented source text'}],
