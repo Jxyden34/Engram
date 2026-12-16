@@ -31,6 +31,8 @@ def grant():
         project = str(conn.execute("INSERT INTO projects(slug,name) VALUES (%s,'OAuth security test') RETURNING id",
                                    (name,)).fetchone()['id'])
         conn.commit()
+    with project_scope(project), connect() as conn:
+        conn.execute("INSERT INTO project_memberships(user_id,role,accepted_at) VALUES (%s,'editor',now())", (user,))
     client = oauth.create_static_client(name, ['http://localhost/callback'],
                                         sorted(oauth.OAUTH_SCOPES), 'test', user)['client_id']
     data = {'client_id': client, 'user_id': user, 'project_id': project,

@@ -300,3 +300,35 @@ source or model changes in **Agent → Scans & schedule**. Refreshing enrichment
 requires an explicit action and uses the configured model. To roll back, pause
 schedules and restore the previous application images. The additional column,
 index and notification types can remain in place.
+
+### Project membership on the v3.7.2 branch
+
+Stop API and workers and verify a restorable database backup before applying
+`023_memberships.sql` after 022. Existing non-admin accounts keep their default
+project access once. Reapplying the migration never invites newer accounts.
+Review legacy memberships, credentials and site administrators before allowing
+team use. Site administrators retain all-project access. Keys created without
+an owner are service credentials and require separate operator review.
+
+Open the target project, then Projects → Access. Site administrators assign
+owners, owners assign project admins, and admins can manage editors and viewers.
+Use an existing account name. The recipient accepts on Projects within seven
+days. Membership changes revoke project-bound keys, consent, pending codes and
+access and refresh tokens. New requests check role membership on every call.
+A viewer can read memories and documents, including through scoped MCP.
+An editor can also write and request deletion. Admins can review project metrics
+and audit records. Owners can additionally approve deletion. Project roles
+never confer site administration, key administration or connector management.
+
+For rollback, keep the site offline and restore the pre-change database and
+compatible application together. Older binaries lack membership enforcement.
+Reconcile any revocations since the backup before enabling access.
+Federation and directory provisioning remain disabled pending isolation review.
+
+### Photo capture
+
+Build a new iOS or Android preview with the native picker and image manipulator
+before testing images. The new runtime identifier separates these previews from
+old installations. Do not send this bundle to an older runtime. Verify camera
+denial, library, incoming shares, target project, cancellation, upload and OCR
+review on both platforms. Roll back using the preceding native build.

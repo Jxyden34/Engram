@@ -169,13 +169,16 @@ def api_key_principal(token: str) -> Principal | None:
 
 
 def bearer_principal(token: str, expected_resource: str | None = None) -> Principal | None:
+    from app.membership import constrain_bearer
     if token.startswith("mb_at_"):
         from app.oauth import oauth_access_token_principal
-        return oauth_access_token_principal(token, expected_resource)
-    return api_key_principal(token)
+        return constrain_bearer(oauth_access_token_principal(token, expected_resource))
+    return constrain_bearer(api_key_principal(token))
 
 
 def authenticate(request: Request) -> Principal:
+    if getattr(request.state, "scoped_principal", None):
+        return request.state.scoped_principal
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         bearer = auth[7:].strip()

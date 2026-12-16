@@ -43,6 +43,7 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
+from app import membership
 from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
@@ -168,14 +169,16 @@ async def security_middleware(request: Request, call_next):
     selected_project = None
     if path.startswith("/api/v1/") and path not in {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/projects",
-        "/api/v1/mobile/login", "/api/v1/mobile/logout",
+        "/api/v1/mobile/login", "/api/v1/mobile/logout", "/api/v1/invitations",
     }:
         try:
+            principal = authenticate(request)
+            selected_project = projects.resolve_project(
+                principal, request.headers.get("x-engram-project") or request.cookies.get("engram_project")
+            )
+            request.state.scoped_principal = principal
             if path.startswith("/api/v1/imports/"):
                 require(request, "document:read")
-            selected_project = projects.resolve_project(
-                authenticate(request), request.headers.get("x-engram-project") or request.cookies.get("engram_project")
-            )
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     if path == "/mcp" or path.startswith("/mcp/"):
@@ -384,14 +387,48 @@ def logout(request: Request, response: Response):
 @app.get("/api/v1/auth/me")
 def me(request: Request):
     p = authenticate(request)
+    try:
+        selected = projects.resolve_project(p, request.headers.get("x-engram-project") or request.cookies.get("engram_project"))
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        selected = None
+        p.scopes = set()
     return {
         "actor": p.actor,
         "user_id": p.user_id,
         "username": p.username,
         "is_admin": p.is_admin,
         "scopes": sorted(p.scopes),
-        "project_id": current_project_id(),
+        "project_id": selected,
     }
+
+
+@app.get("/api/v1/invitations")
+def pending_invitations(request: Request):
+    principal = authenticate(request)
+    membership.session(principal)
+    return membership.personal_projects(principal, pending=True)
+
+
+@app.post("/api/v1/invitations")
+def accept_invitation(project_id: UUID, request: Request):
+    return membership.accept(authenticate(request), str(project_id))
+
+
+@app.get("/api/v1/project/members")
+def project_members(request: Request):
+    return membership.roster(authenticate(request))
+
+
+@app.put("/api/v1/project/members")
+def invite_member(body: membership.Invitation, request: Request):
+    return membership.change(authenticate(request), body.username, body.role)
+
+
+@app.delete("/api/v1/project/members")
+def revoke_member(username: str, request: Request):
+    return membership.change(authenticate(request), username)
 
 
 @app.get("/api/v1/projects")

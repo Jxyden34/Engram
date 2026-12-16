@@ -293,6 +293,8 @@ def test_oauth_tokens_stay_in_consented_project():
             VALUES (%s,'CI client','static',%s,%s,'ci')
         """, (client_id, ["http://localhost/callback"], ["mcp:use", "memory:read"]))
         conn.commit()
+    with project_scope(project_id), connect() as conn:
+        conn.execute("INSERT INTO project_memberships(user_id,role,accepted_at) VALUES (%s,'editor',now())", (user_id,))
     verifier = "v" * 43
     with project_scope(project_id):
         code = oauth.create_authorization_code(
