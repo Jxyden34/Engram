@@ -303,8 +303,20 @@ index and notification types can remain in place.
 
 ### Project membership on the v3.7.2 branch
 
-Stop API and workers and verify a restorable database backup before applying
-`023_memberships.sql` after 022. Existing non-admin accounts keep their default
+Stop API and workers and verify a restorable database backup. First apply the
+six named preview migrations from the v3.7 branch in this order.
+
+1. 014_commercial_license.sql
+2. 015_team_workspaces.sql
+3. 016_branding.sql
+4. 017_setup.sql
+5. 018_reminders.sql
+6. 019_dream_lab.sql
+
+These are additional to the original 014–017 lifecycle migrations. Check
+the full filenames. Apply 020 through 022, then 023_memberships.sql.
+Existing preview roles are copied into the common membership table once.
+Team-only accounts receive no default project access. Existing non-admin accounts keep their default
 project access once. Reapplying the migration never invites newer accounts.
 Review legacy memberships, credentials and site administrators before allowing
 team use. Site administrators retain all-project access. Keys created without

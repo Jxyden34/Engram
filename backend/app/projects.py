@@ -29,6 +29,8 @@ def resolve_project(principal: Principal, requested_id: str | None) -> str:
         bound = principal.project_id or DEFAULT_PROJECT_ID
         if requested_id and requested_id != bound:
             raise HTTPException(status_code=403, detail="Credential is bound to another project")
+        if principal.user_id and principal.project_id and not membership.constrain_bearer(principal):
+            raise HTTPException(403, "Project access was removed")
         return bound
     selected = requested_id or DEFAULT_PROJECT_ID
     try:

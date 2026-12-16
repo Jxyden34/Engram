@@ -13,12 +13,16 @@ CREATE INDEX IF NOT EXISTS membership_lookup ON project_memberships(user_id,proj
 -- The migration marker prevents reruns from granting access to new accounts.
 CREATE TABLE IF NOT EXISTS membership_bootstrap (id boolean PRIMARY KEY CHECK(id));
 REVOKE ALL ON membership_bootstrap FROM engram_runtime;
+INSERT INTO project_memberships(project_id,user_id,role,accepted_at)
+ SELECT project_id,user_id,role,now() FROM project_members
+ WHERE NOT EXISTS (SELECT 1 FROM membership_bootstrap)
+ ON CONFLICT DO NOTHING;
 WITH first_run AS (
   INSERT INTO membership_bootstrap VALUES(true) ON CONFLICT DO NOTHING RETURNING id
 )
 INSERT INTO project_memberships(project_id,user_id,role,accepted_at)
  SELECT '00000000-0000-0000-0000-000000000001',u.id,'legacy',now()
- FROM users u CROSS JOIN first_run WHERE NOT u.is_admin
+ FROM users u CROSS JOIN first_run WHERE NOT u.is_admin AND NOT u.team_only
  ON CONFLICT DO NOTHING;
 ALTER TABLE project_memberships ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS member_project ON project_memberships;
