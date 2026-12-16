@@ -23,6 +23,7 @@ from app import projects
 from app import memory_agent
 from app import ask
 from app import reflection
+from app import licensing
 from app import consolidation
 from app import telegram_notifications as telegram
 from app import notifications
@@ -43,12 +44,15 @@ from app.chatgpt_import import (
 )
 from app.config import settings
 from app.database import connect, current_project_id, project_scope
+from app import membership, source_auth, media, project_usage
+import psycopg
 from app.documents import bulk_upload, get_document, list_documents, minio_client, read_limited, search_chunks, upload, upload_photo
 from app.mcp_server import mcp, mcp_principal
 from app.rate_limit import check_rate
 from app.request_limits import RequestLimitMiddleware
 from app.util import json_text
 from app.schemas import (
+    LicenseActivation,
     ApiKeyCreate,
     ArchiveRequest,
     PinRequest,
@@ -135,6 +139,12 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
 )
+from app.business_routes import router as business_router
+app.include_router(business_router)
+from app.reminders import router as reminder_router
+app.include_router(reminder_router)
+from app.dream_lab import router as dream_router
+app.include_router(dream_router)
 
 app.add_middleware(RequestLimitMiddleware)
 
@@ -151,12 +161,12 @@ async def security_middleware(request: Request, call_next):
         if path == "/api/webhooks/github":
             check_rate(request, "github_webhook", 120, 60)
 
-        if path in {"/api/v1/auth/login", "/api/v1/mobile/login"}:
+        if path in {"/api/v1/auth/login", "/api/v1/mobile/login", "/api/v1/team/accept", "/api/v1/setup/bootstrap"}:
             check_rate(request, "login", 12, 300)
     except HTTPException as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
 
-    if path.startswith("/api/v1/") and path not in {"/api/v1/auth/login", "/api/v1/mobile/login"}:
+    if path.startswith("/api/v1/") and path not in {"/api/v1/auth/login", "/api/v1/mobile/login", "/api/v1/team/accept", "/api/v1/setup/bootstrap"}:
         try:
             validate_csrf(request)
         except HTTPException as exc:
@@ -168,14 +178,17 @@ async def security_middleware(request: Request, call_next):
     selected_project = None
     if path.startswith("/api/v1/") and path not in {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/projects",
-        "/api/v1/mobile/login", "/api/v1/mobile/logout",
+        "/api/v1/mobile/login", "/api/v1/mobile/logout", "/api/v1/invitations",
+        "/api/v1/license", "/api/v1/edition", "/api/v1/team/accept", "/api/v1/branding", "/api/v1/setup/status", "/api/v1/setup/bootstrap",
     }:
         try:
+            principal = authenticate(request)
+            selected_project = projects.resolve_project(
+                principal, request.headers.get("x-engram-project") or request.cookies.get("engram_project")
+            )
+            request.state.scoped_principal = principal
             if path.startswith("/api/v1/imports/"):
                 require(request, "document:read")
-            selected_project = projects.resolve_project(
-                authenticate(request), request.headers.get("x-engram-project") or request.cookies.get("engram_project")
-            )
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     if path == "/mcp" or path.startswith("/mcp/"):
@@ -247,9 +260,19 @@ async def security_middleware(request: Request, call_next):
 
     try:
         with project_scope(selected_project or current_project_id()):
+            if licensing.is_product_request(path):
+                try:
+                    licensing.require_commercial_license()
+                except HTTPException as exc:
+                    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
             started, status = perf_counter(), 500
             try:
-                response = await call_next(request)
+                try:
+                    response = await call_next(request)
+                except psycopg.Error as exc:
+                    if exc.sqlstate != "P3702":
+                        raise
+                    response = JSONResponse(status_code=409, content={"detail": "Project or member memory limit reached"})
                 status = response.status_code
                 return response
             finally:
@@ -274,6 +297,33 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "engram", "version": "3.4.1", "uptime_seconds": max(0, int(monotonic() - _PROCESS_START))}
+
+
+def license_admin(request: Request):
+    principal = authenticate(request)
+    if not principal.is_admin or principal.auth_type not in {"session", "mobile"}:
+        raise HTTPException(403, "An administrator session is required")
+    return principal
+
+
+@app.get("/api/v1/edition")
+def edition_status():
+    return licensing.public_status()
+
+
+@app.get("/api/v1/license")
+def license_status(request: Request):
+    license_admin(request)
+    return licensing.status()
+
+
+@app.put("/api/v1/license")
+def license_activate(body: LicenseActivation, request: Request):
+    principal = license_admin(request)
+    result = licensing.activate(body.mode, body.license_key, principal.actor)
+    log(principal.actor, "license.update", "installation", result["installation_id"],
+        request=request, new_data={"mode": result["mode"], "license_id": result["license_id"]})
+    return result
 
 
 @app.get('/api/v1/observability')
@@ -384,14 +434,63 @@ def logout(request: Request, response: Response):
 @app.get("/api/v1/auth/me")
 def me(request: Request):
     p = authenticate(request)
+    try:
+        selected = projects.resolve_project(p, request.headers.get("x-engram-project") or request.cookies.get("engram_project"))
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        selected = None
+        p.scopes = set()
     return {
         "actor": p.actor,
         "user_id": p.user_id,
         "username": p.username,
         "is_admin": p.is_admin,
         "scopes": sorted(p.scopes),
-        "project_id": current_project_id(),
+        "project_id": selected,
     }
+
+
+@app.get("/api/v1/invitations")
+def pending_invitations(request: Request):
+    principal = authenticate(request)
+    membership.session(principal)
+    return membership.personal_projects(principal, pending=True)
+
+
+@app.post("/api/v1/invitations")
+def accept_invitation(project_id: UUID, request: Request):
+    return membership.accept(authenticate(request), str(project_id))
+
+
+@app.get("/api/v1/project/usage")
+def project_usage_status(request: Request):
+    return project_usage.status(require(request, "memory:read"))
+
+
+@app.put("/api/v1/project/limits")
+def project_limits(body: project_usage.Limits, request: Request):
+    return project_usage.configure(require(request, "memory:write"), body)
+
+
+@app.put("/api/v1/project/activation")
+def project_activation(enabled: bool, request: Request):
+    return project_usage.consent(require(request, "memory:read"), enabled)
+
+
+@app.get("/api/v1/project/members")
+def project_members(request: Request):
+    return membership.roster(authenticate(request))
+
+
+@app.put("/api/v1/project/members")
+def invite_member(body: membership.Invitation, request: Request):
+    return membership.change(authenticate(request), body.username, body.role)
+
+
+@app.delete("/api/v1/project/members")
+def revoke_member(username: str, request: Request):
+    return membership.change(authenticate(request), username)
 
 
 @app.get("/api/v1/projects")
@@ -580,8 +679,10 @@ def memory_time_capsule(request: Request, exclude_id: UUID | None = None):
 
 @app.get("/api/v1/memories/{memory_id}")
 def memory_get(memory_id: str, request: Request):
-    require(request, "memory:read")
-    return memories.get(memory_id)
+    p = require(request, "memory:read")
+    row = memories.get(memory_id)
+    project_usage.retrieved(p, [str(row["id"])])
+    return row
 
 
 @app.patch("/api/v1/memories/{memory_id}")
@@ -677,7 +778,9 @@ def search(body: SearchRequest, request: Request):
         results.extend(knowledge.search_knowledge(body.query, body.limit, result_type=body.result_type,
                                                   since=body.since, until=body.until))
     results.sort(key=lambda item: item.get("retrieval_score", 0), reverse=True)
-    return results[:body.limit]
+    visible = results[:body.limit]
+    project_usage.retrieved(p, [str(item["id"]) for item in visible if item.get("result_type") == "memory"])
+    return visible
 
 
 @app.post("/api/v1/intelligence/context")
@@ -835,6 +938,46 @@ async def documents_upload(request: Request, file: UploadFile = File(...)):
     return row
 
 
+@app.post("/api/v1/documents/recordings", status_code=202)
+async def recording_upload(request: Request, file: UploadFile = File(...)):
+    from app.documents import store_bytes
+    p = require(request, "document:write")
+    media.cipher()
+    raw = await read_limited(file, min(media.LIMIT, cfg.max_upload_mb * 1024 * 1024))
+    row = await run_in_threadpool(store_bytes, raw, file.filename, file.content_type, p.actor, p.user_id,
+                                  source_type="recording", source_metadata={"processing": "local-only"})
+    log(p.actor, "recording.uploaded", "document", str(row["id"]), request)
+    return row
+
+
+@app.get("/api/v1/documents/{document_id}/transcript")
+def recording_transcript(document_id: UUID, request: Request):
+    require(request, "document:read")
+    doc = get_document(str(document_id))
+    if doc["source_type"] != "recording" or doc["status"] != "ready":
+        raise HTTPException(404, "Transcript unavailable")
+    with connect() as conn:
+        rows = conn.execute("SELECT content FROM document_chunks WHERE document_id=%s ORDER BY chunk_index",
+                            (document_id,)).fetchall()
+    return JSONResponse({"text": "\n".join(r["content"] for r in rows)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/v1/documents/{document_id}/retry", status_code=202)
+def retry_document(document_id: UUID, request: Request):
+    from app.documents import queue_document
+    p = require(request, "document:write")
+    with connect() as conn:
+        row = conn.execute("""
+            UPDATE documents SET status='queued',extraction_error=NULL WHERE id=%s AND status='failed'
+              AND deleted_at IS NULL AND NOT (source_metadata ? 'original_removed') RETURNING id
+        """, (document_id,)).fetchone()
+    if not row:
+        raise HTTPException(409, "Only failed documents with an original can be retried")
+    queue_document(str(document_id))
+    log(p.actor, "document.retried", "document", str(document_id), request)
+    return {"queued": True}
+
+
 @app.post("/api/v1/documents/photos", status_code=202)
 async def documents_photo_upload(request: Request, file: UploadFile = File(...)):
     """Authenticated, project-scoped, locally processed photo ingestion."""
@@ -899,6 +1042,18 @@ def document_image_preview(document_id: str, request: Request):
 def document_download(document_id: str, request: Request):
     require(request, "document:read")
     doc = get_document(document_id)
+    if doc.get("source_type") == "recording":
+        if doc["source_metadata"].get("original_removed"):
+            raise HTTPException(410, "Recording retention period ended")
+        obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
+        try:
+            raw = media.unlock(obj.read(media.LIMIT+28), str(doc["id"]))
+        finally:
+            obj.close()
+            obj.release_conn()
+        return Response(raw, media_type=doc["content_type"], headers={
+            "Content-Disposition": "attachment; filename=recording" + PurePosixPath(doc["filename"]).suffix.lower(),
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     obj = minio_client().get_object(cfg.minio_bucket, doc["object_key"])
 
     def stream():
@@ -1148,9 +1303,9 @@ def document_memory_accept_safe(request: Request):
 
 
 @app.get("/api/v1/knowledge/graph")
-def knowledge_graph(request: Request, limit: int = 60):
+def knowledge_graph(request: Request, limit: int = 60, offset: int = 0, entity_type: str | None = None):
     require(request, "memory:read")
-    return knowledge.graph(limit)
+    return knowledge.graph(limit, offset, entity_type)
 
 
 @app.get("/api/v1/knowledge/entities")
@@ -1168,9 +1323,23 @@ def knowledge_entity_create(body: EntityCreate, request: Request):
 
 
 @app.get("/api/v1/knowledge/entities/{entity_id}")
-def knowledge_entity_get(entity_id: str, request: Request):
+def knowledge_entity_get(entity_id: UUID, request: Request, offset: int = 0, limit: int = 100):
     require(request, "memory:read")
-    return knowledge.get_entity(entity_id)
+    return knowledge.get_entity(str(entity_id), offset, limit)
+
+
+@app.post("/api/v1/knowledge/refresh/{memory_id}", status_code=202)
+def refresh_observed_source(memory_id: UUID, body: AgentApprove, request: Request):
+    principal = require(request, "memory:write")
+    if set(body.source_updated_at) != {memory_id} or body.title or body.content:
+        raise HTTPException(status_code=422, detail="Expected one source timestamp")
+    result = knowledge.queue_memory_enrichment(
+        str(memory_id), principal.actor, expected_at=body.source_updated_at[memory_id])
+    if not result:
+        raise HTTPException(status_code=404, detail="Source unavailable")
+    log(principal.actor, "knowledge.refresh", "memory", str(memory_id), request,
+        new_data={"model": result["model_name"], "status": result["status"]})
+    return {"status": result["status"]}
 
 
 @app.post("/api/v1/knowledge/enrich-all", status_code=202)
@@ -1281,6 +1450,31 @@ def calendar_callback(request: Request):
             new_data={"connector_type": "google_calendar"})
         result = "connected"
     return RedirectResponse(f"/connectors?calendar={result}", status_code=303,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+def _source_session(request):
+    principal = require(request, "connector:admin")
+    session = request.cookies.get(SESSION_COOKIE)
+    if principal.auth_type != "session" or not principal.is_admin or not principal.user_id or not session:
+        raise HTTPException(403, "Administrator browser session required")
+    return principal, sha256(session)
+
+
+@app.post("/api/v1/connectors/sources/{kind}/authorize")
+def source_authorize(kind: str, body: dict[str, str], request: Request):
+    principal, session_hash = _source_session(request)
+    return {"authorization_url": source_auth.start(kind, body, principal, session_hash)}
+
+
+@app.get("/api/v1/connectors/sources/{kind}/callback", include_in_schema=False)
+def source_callback(kind: str, request: Request):
+    principal, session_hash = _source_session(request)
+    query = request.query_params
+    cid = source_auth.finish(kind, query.get("state", ""), "" if query.get("error") else query.get("code", ""),
+                             principal, session_hash)
+    result = "connected" if cid else "cancelled"
+    return RedirectResponse("/connectors?source=" + result, status_code=303,
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 

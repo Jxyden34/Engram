@@ -14,12 +14,21 @@ services:
       - ./db/migrations/011_agent_schedules.sql:/docker-entrypoint-initdb.d/011-agent-schedules.sql:ro
       - ./db/migrations/012_agent_review.sql:/docker-entrypoint-initdb.d/012-agent-review.sql:ro
       - ./db/migrations/013_project_briefs.sql:/docker-entrypoint-initdb.d/013-project-briefs.sql:ro
+      - ./db/migrations/014_commercial_license.sql:/docker-entrypoint-initdb.d/014-commercial-license.sql:ro
+      - ./db/migrations/015_team_workspaces.sql:/docker-entrypoint-initdb.d/015-team-workspaces.sql:ro
+      - ./db/migrations/016_branding.sql:/docker-entrypoint-initdb.d/016-branding.sql:ro
+      - ./db/migrations/017_setup.sql:/docker-entrypoint-initdb.d/017-setup.sql:ro
+      - ./db/migrations/018_reminders.sql:/docker-entrypoint-initdb.d/018-reminders.sql:ro
+      - ./db/migrations/019_dream_lab.sql:/docker-entrypoint-initdb.d/019-dream-lab.sql:ro
       - ./db/migrations/014_memory_archival.sql:/docker-entrypoint-initdb.d/014-memory-archival.sql:ro
       - ./db/migrations/015_cluster_review.sql:/docker-entrypoint-initdb.d/015-cluster-review.sql:ro
       - ./db/migrations/016_memory_pinning.sql:/docker-entrypoint-initdb.d/016-memory-pinning.sql:ro
       - ./db/migrations/017_lifecycle_undo.sql:/docker-entrypoint-initdb.d/017-lifecycle-undo.sql:ro
       - ./db/migrations/020_project_retention.sql:/docker-entrypoint-initdb.d/020-project-retention.sql:ro
       - ./db/migrations/021_notifications.sql:/docker-entrypoint-initdb.d/021-notifications.sql:ro
+      - ./db/migrations/022_agent_observations.sql:/docker-entrypoint-initdb.d/022-agent-observations.sql:ro
+      - ./db/migrations/023_memberships.sql:/docker-entrypoint-initdb.d/023-memberships.sql:ro
+      - ./db/migrations/024_project_limits.sql:/docker-entrypoint-initdb.d/024-project-limits.sql:ro
     networks: [backend]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -121,6 +130,8 @@ services:
     build: ./backend
     restart: unless-stopped
     env_file: .env
+    volumes:
+      - ./secrets:/run/secrets:ro
     command: ["python", "-m", "app.connector_scheduler"]
     depends_on:
       db:

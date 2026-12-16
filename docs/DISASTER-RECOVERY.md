@@ -277,3 +277,66 @@ had matching files in the restored object archive.
 
 This provides tested recovery evidence for the complete Engram data path,
 rather than relying only on the existence of backup files.
+
+### 2026-12-09 recovery check
+
+The production monitor on Blackwall restored the encrypted PostgreSQL and
+object snapshots from approximately 23:02 UTC on 8 December. The 9 December
+test passed at 18:14:57 UTC. It restored 937 memories and 3,858 documents,
+verified pgvector, and found all 3,858 referenced objects. The monitor reported
+25 seconds and removed its temporary database. Test ID:
+`ca166514-be11-4537-8518-6894426ba1a5`.
+
+Both encrypted files on DarkMatter matched Blackwall's recorded SHA-256 values.
+The first attempt found that the separately held key was stale. The current key
+was placed in a private, operator-only recovery directory outside the backup
+account and verified against both files before the drill.
+
+At 18:20:15 UTC, the drill used the off-site files and the separately held key
+to restore into fresh PostgreSQL and Silo containers on DarkMatter. Both ran
+without a network or published ports. PostgreSQL restored 937 memories and
+3,858 documents, and pgvector loaded. All 3,858 objects were written to the
+new S3 bucket and read back. Their SHA-256 hashes matched both the object archive
+and the restored document records, with zero missing or unexpected objects.
+The test ended at 18:20:50 UTC. Both containers and the temporary memory-backed
+workspace were removed.
+
+The older backup timestamp was about 19 hours and 18 minutes before the drill,
+which is the observed recovery point for this pair. The measured restore time
+was 35 seconds from checksum verification through validated object readback
+with the images, archives and key already on the recovery host. Record artifact
+retrieval, key retrieval and image provisioning separately when measuring a
+full outage recovery against your recovery time objective (RTO).
+
+#### Independent restore checklist
+
+1. From the off-site host or a separate recovery machine, select a matched pair
+   of encrypted database and object archives. Compare both files with the
+   trusted hashes for those snapshots. Record timestamps and digests alongside
+   the drill results.
+2. Retrieve the corresponding decryption key from its separate recovery store.
+   Do not copy it from the running server during the drill. Make a private
+   temporary workspace on encrypted or memory-backed storage and use
+   `umask 077`. For each file, use
+   `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$archive" -out "$output" -pass file:"$key_file"`.
+   Keep the key and any decrypted files out of command output and shared paths.
+   Update recovery custody when the key changes and retain older keys while
+   their encrypted backups are retained.
+3. Start an empty PostgreSQL instance with the production major version and
+   pgvector. Start an empty S3-compatible object store. Use disposable storage,
+   an isolated network, and no published ports. Run tools that write into the
+   host workspace as the operator account so cleanup can remove their output.
+   Restore the dump into the
+   empty database with
+   `pg_restore --no-owner --no-privileges --exit-on-error --dbname="$restore_db" "$dump"`.
+   Extract the trusted object archive in the private workspace and mirror its
+   `data/` directory into a new bucket on the isolated store.
+4. Confirm `vector` appears in `pg_extension` and record the memory and document
+   counts. Read the restored `documents.object_key` values and verify each
+   object exists in the restored bucket. Read representative objects and
+   compare their hashes with `documents.sha256`. Record any mismatches, elapsed
+   recovery time, and snapshot age. A decryption failure, database error, or
+   missing referenced object blocks sign-off.
+5. Remove the disposable instances and their storage and verify that no
+   plaintext workspace remains. Keep the encrypted backups and capture only
+   redacted evidence in the release tracker.

@@ -837,6 +837,9 @@ def create_authorization_code(
     )
 
     with connect() as conn:
+        from app.membership import allowed, role_for
+        if not set(scopes).issubset(allowed(role_for(conn, user_id, lock=True))):
+            raise HTTPException(403, "Grant exceeds current project permissions")
         _grant_lock(conn, {"client_id": client_id, "user_id": user_id,
                            "resource": resource, "project_id": current_project_id()})
         if not conn.execute("SELECT 1 FROM oauth_clients WHERE client_id=%s AND is_active", (client_id,)).fetchone():

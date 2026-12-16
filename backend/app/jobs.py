@@ -8,6 +8,7 @@ from icalendar import Calendar
 from pypdf import PdfReader
 
 from app.config import settings
+from app import media
 from app.database import connect, project_job
 from app.documents import minio_client
 from app.embeddings import embed_literal
@@ -81,9 +82,11 @@ def extract_pdf_text(raw: bytes) -> str:
     if not pages:
         raise ValueError("PDF has no pages")
 
-    # Ordinary, text-bearing PDFs keep the existing, lossless text path.
+    # Preserve selectable text page-by-page. A mixed PDF can contain both
+    # searchable pages and scanned pages; deciding at document level silently
+    # dropped the scanned pages whenever any selectable text was present.
     texts = [page.extract_text() or "" for page in reader.pages]
-    if any(value.strip() for value in texts):
+    if all(value.strip() for value in texts):
         return "\n\n".join(texts)
 
     if len(raw) > MAX_SCANNED_PDF_BYTES:
@@ -97,7 +100,10 @@ def extract_pdf_text(raw: bytes) -> str:
     with TemporaryDirectory(prefix="engram-pdf-ocr-") as workdir:
         document_path = Path(workdir) / "source.pdf"
         document_path.write_bytes(raw)
-        for page_number in range(1, pages + 1):
+        for page_number, page_text in enumerate(texts, start=1):
+            if page_text.strip():
+                recognised.append(page_text.strip())
+                continue
             target = Path(workdir) / f"page-{page_number}"
             render = subprocess.run(
                 [
@@ -230,7 +236,7 @@ def chunks(text: str, target=1400, overlap=220):
 @project_job
 def process_document(document_id: str):
     with connect() as conn:
-        doc = conn.execute("SELECT * FROM documents WHERE id=%s", (document_id,)).fetchone()
+        doc = conn.execute("SELECT * FROM documents WHERE id=%s AND deleted_at IS NULL", (document_id,)).fetchone()
         if not doc:
             return
         conn.execute("UPDATE documents SET status='processing', extraction_error=NULL WHERE id=%s", (document_id,))
@@ -239,9 +245,14 @@ def process_document(document_id: str):
     response = None
     try:
         response = minio_client().get_object(settings().minio_bucket, doc["object_key"])
-        raw = response.read()
-        text = extract_text(doc["filename"], raw)
-        parts = chunks(text)
+        recording = doc.get("source_type") == "recording"
+        raw = response.read(media.LIMIT+29) if recording else response.read()
+        if recording:
+            raw = media.unlock(raw, str(doc["id"]))
+            text = media.extract(doc["filename"], doc["content_type"], raw)
+        else:
+            text = extract_text(doc["filename"], raw)
+        parts = chunks(text, overlap=0 if recording else 220)
         if not parts and Path(doc["filename"]).suffix.lower() not in {".png", ".jpg", ".jpeg"}:
             raise ValueError("No extractable text found")
 
@@ -253,7 +264,7 @@ def process_document(document_id: str):
                     INSERT INTO document_chunks(document_id, chunk_index, content, embedding)
                     VALUES (%s,%s,%s,%s::vector)
                     """,
-                    (document_id, index, part, embed_literal(part)),
+                    (document_id, index, part, None if recording else embed_literal(part)),
                 )
             conn.execute(
                 "UPDATE documents SET status='ready', processed_at=now() WHERE id=%s",
@@ -261,7 +272,8 @@ def process_document(document_id: str):
             )
             conn.commit()
 
-        if parts and doc.get("source_type") in {"browser_capture", "photo", "github", "gmail", "google_calendar"}:
+        if parts and doc.get("source_type") in {"browser_capture", "photo", "github", "gmail", "google_calendar",
+                "markdown", "notion", "onenote", "outlook", "m365_calendar", "onedrive", "sharepoint", "google_drive", "dropbox"}:
             try:
                 from app.document_memory_import import create_job
                 create_job(

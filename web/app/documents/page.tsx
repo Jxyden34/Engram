@@ -35,6 +35,7 @@ export default function DocumentsPage() {
   const [dragging, setDragging] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMessage, setPhotoMessage] = useState("");
+  const [transcript, setTranscript] = useState<{id:string;text:string} | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -167,6 +168,18 @@ export default function DocumentsPage() {
     } catch (e: any) {
       setError(e.message);
     }
+  }
+
+  async function uploadRecording(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await api("/api/v1/documents/recordings", {method:"POST", body:new FormData(form)});
+      form.reset(); load(); setTimeout(load, 4000);
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
   }
 
   async function uploadPhoto(e: FormEvent<HTMLFormElement>) {
@@ -349,6 +362,16 @@ export default function DocumentsPage() {
         )}
       </section>
 
+      <section className="panel" aria-label="Audio and video">
+        <h2>Audio and video</h2>
+        <p className="meta">Upload a recording up to 24 MiB and ten minutes. Your worker needs a local speech model for audio. Video frames are sampled for text once a minute.</p>
+        <form className="row" onSubmit={uploadRecording}>
+          <input className="input" type="file" name="file" aria-label="Recording" required accept=".wav,.mp3,.m4a,.mp4,.webm" />
+          <button className="button primary" disabled={busy}>Transcribe locally</button>
+        </form>
+        <p className="meta">Originals are encrypted and expire under the server retention policy. Transcripts remain in this project. Review the transcript before requesting analysis in Memory Inbox.</p>
+      </section>
+
       <section className="panel" aria-label="Photo and screenshot capture">
         <div className="panelHead">
           <div>
@@ -410,8 +433,20 @@ export default function DocumentsPage() {
                   <td>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                       {/\.(png|jpe?g)$/i.test(d.filename) && ["image/png", "image/jpeg"].includes(d.content_type) && <button className="ghostButton" type="button" aria-expanded={previewId === d.id} onClick={() => setPreviewId(previous => previous === d.id ? null : d.id)}>{previewId === d.id ? "Close preview" : "Preview"}</button>}
-                      <a className="ghostButton" href={`/api/v1/documents/${d.id}/download`}>Download</a>
+                      {d.status === "failed" && !d.source_metadata?.original_removed && <button className="ghostButton" onClick={async () => {
+                        try { await api("/api/v1/documents/" + d.id + "/retry", {method:"POST"}); load(); }
+                        catch (e: any) { setError(e.message); }
+                      }}>Retry</button>}
+                      {d.source_type === "recording" && d.status === "ready" && <button className="ghostButton" aria-expanded={transcript?.id === d.id} onClick={async () => {
+                        if (transcript?.id === d.id) { setTranscript(null); return; }
+                        try {
+                          const result = await api<{text:string}>("/api/v1/documents/" + d.id + "/transcript");
+                          setTranscript({id:d.id,text:result.text});
+                        } catch (e: any) { setError(e.message); }
+                      }}>{transcript?.id === d.id ? "Hide transcript" : "Read transcript"}</button>}
+                      {d.source_metadata?.original_removed ? <span className="meta">Original expired</span> : <a className="ghostButton" href={`/api/v1/documents/${d.id}/download`}>Download</a>}
                     </div>
+                    {transcript?.id === d.id && <div role="region" aria-label="Transcript" style={{whiteSpace:"pre-wrap",maxWidth:420,overflowWrap:"anywhere"}}>{transcript?.text}</div>}
                     {previewId === d.id && <div style={{ marginTop: 12 }}>
                       {/* Direct same-origin request retains the authenticated session. */}
                       <img loading="lazy" src={`/api/v1/documents/${encodeURIComponent(d.id)}/preview`} alt={`Preview of ${d.filename}`} style={{ display: "block", maxWidth: 260, maxHeight: 220, objectFit: "contain", borderRadius: 8, background: "#111317" }} />

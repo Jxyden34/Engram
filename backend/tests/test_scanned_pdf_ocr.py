@@ -58,6 +58,31 @@ def test_text_pdfs_do_not_run_ocr(monkeypatch):
     assert jobs.extract_text("paper.pdf", b"%PDF-fake") == "Existing selectable text"
 
 
+def test_mixed_pdf_preserves_text_pages_and_ocr_pages(monkeypatch):
+    calls = []
+
+    class Reader:
+        is_encrypted = False
+        pages = [
+            SimpleNamespace(extract_text=lambda: "Selectable page"),
+            SimpleNamespace(extract_text=lambda: ""),
+        ]
+
+    def fake_run(args, **kwargs):
+        calls.append(args[0])
+        if args[0] == "pdftoppm":
+            Path(args[-1] + ".png").write_bytes(small_png())
+            return SimpleNamespace(returncode=0, stderr=b"")
+        return SimpleNamespace(returncode=0, stdout=b"Scanned page", stderr=b"")
+
+    monkeypatch.setattr(jobs, "PdfReader", lambda _stream: Reader())
+    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    monkeypatch.setattr(jobs, "settings", lambda: SimpleNamespace(capture_max_chars=400))
+
+    assert jobs.extract_text("mixed.pdf", b"%PDF-fake") == "Selectable page\n\nScanned page"
+    assert calls == ["pdftoppm", "tesseract"]
+
+
 def test_scanned_pdf_page_limit_fails_explicitly_before_render(monkeypatch):
     monkeypatch.setattr(jobs.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("Never render over limit"))
     with pytest.raises(ValueError, match="8-page"):

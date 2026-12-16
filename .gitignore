@@ -57,3 +57,5 @@ secrets/*
 
 # Disaster-recovery remote credentials
 secrets/rclone.conf
+
+/speech-runtime/

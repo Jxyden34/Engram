@@ -1,3 +1,4 @@
+from app.preferences import chat_model as selected_chat_model
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -48,11 +49,23 @@ def _dt(value: Any):
         return None
 
 
-def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge"):
+def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge", *, expected_at: datetime | None = None):
     with connect() as conn:
-        memory = conn.execute("SELECT id, updated_at FROM memories WHERE id=%s AND deleted_at IS NULL", (memory_id,)).fetchone()
+        memory = conn.execute("""
+            SELECT id, updated_at FROM memories
+            WHERE id=%s AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE
+        """, (memory_id,)).fetchone()
         if not memory:
             return None
+        if expected_at is not None:
+            if expected_at != memory["updated_at"]:
+                raise HTTPException(status_code=409, detail="Source changed. Run a fresh scan.")
+            active = conn.execute("""
+                SELECT * FROM knowledge_enrichment WHERE memory_id=%s AND memory_updated_at=%s
+                  AND model_name=%s AND status IN ('queued','processing','ready')
+            """, (memory_id, expected_at, settings().chat_model)).fetchone()
+            if active:
+                return dict(active)
         row = conn.execute(
             """
             INSERT INTO knowledge_enrichment(memory_id,memory_updated_at,status,model_name,queued_at)
@@ -62,11 +75,19 @@ def queue_memory_enrichment(memory_id: str, actor: str = "system:knowledge"):
               error_message=NULL,queued_at=now()
             RETURNING *
             """,
-            (memory_id, memory["updated_at"], settings().chat_model),
+            (memory_id, memory["updated_at"], selected_chat_model()),
         ).fetchone()
         conn.commit()
-    queue().enqueue("app.knowledge.enrich_memory_job", memory_id, actor, job_timeout="30m",
-                    meta={"project_id": current_project_id()})
+    try:
+        queue().enqueue("app.knowledge.enrich_memory_job", memory_id, actor, job_timeout="30m",
+                        meta={"project_id": current_project_id()})
+    except Exception:
+        with connect() as conn:
+            conn.execute("""
+                UPDATE knowledge_enrichment SET status='failed',error_message='Queue unavailable'
+                WHERE memory_id=%s AND queued_at=%s AND status='queued'
+            """, (memory_id, row["queued_at"]))
+        raise HTTPException(status_code=503, detail="Enrichment queue unavailable") from None
     return dict(row)
 
 
@@ -139,6 +160,12 @@ Content:\n{memory['content']}""")
         events = data.get("events", []) if isinstance(data, dict) else []
 
         with connect() as conn:
+            current = conn.execute("""
+                SELECT updated_at FROM memories WHERE id=%s AND deleted_at IS NULL
+                  AND archived_at IS NULL FOR UPDATE
+            """, (memory_id,)).fetchone()
+            if not current or current["updated_at"] != memory["updated_at"]:
+                return
             conn.execute("DELETE FROM memory_entity_links WHERE memory_id=%s", (memory_id,))
             conn.execute("DELETE FROM entity_relations WHERE source_memory_id=%s", (memory_id,))
             conn.execute("DELETE FROM events WHERE source_memory_id=%s", (memory_id,))
@@ -212,7 +239,7 @@ Content:\n{memory['content']}""")
                   entity_count=%s,relation_count=%s,event_count=%s,completed_at=now(),error_message=NULL
                 WHERE memory_id=%s
                 """,
-                (memory["updated_at"], settings().chat_model, len(entity_map), relation_count, event_count, memory_id),
+                (memory["updated_at"], selected_chat_model(), len(entity_map), relation_count, event_count, memory_id),
             )
             conn.commit()
     except Exception as exc:
@@ -222,29 +249,40 @@ Content:\n{memory['content']}""")
         raise
 
 
-def graph(limit: int = 60):
+def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None):
     limit = min(max(limit, 5), 120)
+    offset = max(0, offset)
     with connect() as conn:
-        nodes = [dict(r) for r in conn.execute(
-            """
-            SELECT e.id,e.name,e.entity_type,e.description,count(DISTINCT mel.memory_id) AS memory_count,count(DISTINCT er.id) AS relation_count
-            FROM entities e LEFT JOIN memory_entity_links mel ON mel.entity_id=e.id
-            LEFT JOIN entity_relations er ON er.from_entity_id=e.id OR er.to_entity_id=e.id
-            GROUP BY e.id ORDER BY (count(DISTINCT mel.memory_id)+count(DISTINCT er.id)) DESC,e.updated_at DESC LIMIT %s
-            """, (limit,)).fetchall()]
-        ids = [r["id"] for r in nodes]
-        edges = []
-        if ids:
-            edges = [dict(r) for r in conn.execute(
-                """
-                SELECT r.id,r.from_entity_id,r.to_entity_id,r.relation_type,r.confidence,a.name AS from_name,b.name AS to_name
-                FROM entity_relations r JOIN entities a ON a.id=r.from_entity_id JOIN entities b ON b.id=r.to_entity_id
-                WHERE r.from_entity_id=ANY(%s::uuid[]) AND r.to_entity_id=ANY(%s::uuid[]) ORDER BY r.confidence DESC LIMIT 300
-                """, (ids, ids)).fetchall()]
-    for n in nodes:
-        n["memory_count"] = int(n["memory_count"] or 0); n["relation_count"] = int(n["relation_count"] or 0)
-    for e in edges: e["confidence"] = float(e["confidence"])
-    return {"nodes": nodes, "edges": edges}
+        # Aggregate each side separately. Joining raw edges and mentions multiplies hub rows.
+        nodes = conn.execute("""
+            WITH mentions AS (
+                SELECT l.entity_id, count(DISTINCT l.memory_id) AS n
+                FROM memory_entity_links l JOIN memories m ON m.id=l.memory_id
+                WHERE m.deleted_at IS NULL AND m.archived_at IS NULL GROUP BY l.entity_id
+            ), endpoints AS (
+                SELECT from_entity_id AS entity_id FROM entity_relations
+                UNION ALL SELECT to_entity_id FROM entity_relations
+            ), degrees AS (
+                SELECT entity_id, count(*) AS n FROM endpoints GROUP BY entity_id
+            )
+            SELECT e.id,e.name,e.entity_type,e.description,e.aliases,
+                   coalesce(m.n,0) AS memory_count,coalesce(d.n,0) AS relation_count
+            FROM entities e LEFT JOIN mentions m ON m.entity_id=e.id
+            LEFT JOIN degrees d ON d.entity_id=e.id
+            WHERE (%s::text IS NULL OR e.entity_type=%s)
+            ORDER BY coalesce(m.n,0)+coalesce(d.n,0) DESC,e.updated_at DESC,e.id
+            LIMIT %s OFFSET %s
+        """, (entity_type or None, entity_type or None, limit + 1, offset)).fetchall()
+        ids = [row["id"] for row in nodes[:limit]]
+        edges = conn.execute("""
+            SELECT r.id,r.from_entity_id,r.to_entity_id,r.relation_type,
+                   r.confidence::float8 AS confidence,a.name AS from_name,b.name AS to_name
+            FROM entity_relations r JOIN entities a ON a.id=r.from_entity_id
+            JOIN entities b ON b.id=r.to_entity_id
+            WHERE r.from_entity_id=ANY(%s::uuid[]) AND r.to_entity_id=ANY(%s::uuid[])
+            ORDER BY r.confidence DESC, r.id LIMIT 300
+        """, (ids, ids)).fetchall()
+    return {"nodes": nodes[:limit], "edges": edges, "has_more": len(nodes) > limit}
 
 
 def search_knowledge(query: str, limit: int, *, result_type: str | None = None,
@@ -302,18 +340,44 @@ def list_entities(limit: int = 150):
     return out
 
 
-def get_entity(entity_id: str):
+def get_entity(entity_id: str, offset: int = 0, limit: int = 100):
+    offset, limit = max(0, offset), max(1, min(100, limit))
     with connect() as conn:
         entity = conn.execute("SELECT * FROM entities WHERE id=%s", (entity_id,)).fetchone()
-        if not entity: raise HTTPException(status_code=404, detail="Entity not found")
-        memories = [dict(r) for r in conn.execute(
-            """SELECT m.id,m.title,m.memory_type,m.importance,mel.role FROM memory_entity_links mel JOIN memories m ON m.id=mel.memory_id WHERE mel.entity_id=%s AND m.deleted_at IS NULL ORDER BY m.updated_at DESC LIMIT 100""", (entity_id,)).fetchall()]
-        relations = [dict(r) for r in conn.execute(
-            """SELECT r.id,r.relation_type,r.confidence,a.name AS from_name,b.name AS to_name FROM entity_relations r JOIN entities a ON a.id=r.from_entity_id JOIN entities b ON b.id=r.to_entity_id WHERE r.from_entity_id=%s OR r.to_entity_id=%s ORDER BY r.updated_at DESC LIMIT 150""", (entity_id,entity_id)).fetchall()]
-    out=dict(entity); out["memories"]=memories
-    for r in relations: r["confidence"] = float(r["confidence"])
-    out["relations"]=relations
-    return out
+        if not entity:
+            raise HTTPException(status_code=404, detail="Entity not found")
+        linked = conn.execute("""
+            WITH page AS (
+                SELECT m.id,m.title,m.memory_type,m.importance,m.source_type,m.updated_at,
+                       min(l.role) AS role
+                FROM memory_entity_links l JOIN memories m ON m.id=l.memory_id
+                WHERE l.entity_id=%s AND m.deleted_at IS NULL AND m.archived_at IS NULL
+                GROUP BY m.id ORDER BY m.updated_at DESC,m.id LIMIT %s OFFSET %s
+            ), conflicts AS (
+                SELECT nearest_memory_id FROM candidate_memories
+                WHERE status='pending' AND comparison='conflicts'
+                UNION ALL SELECT nearest_memory_id FROM document_candidate_memories
+                WHERE status='pending' AND comparison='conflicts'
+            )
+            SELECT p.*, (SELECT count(*) FROM memory_versions v WHERE v.memory_id=p.id) AS versions,
+                   coalesce(c.n,0) AS conflicts
+            FROM page p LEFT JOIN (
+                SELECT nearest_memory_id, count(*) AS n FROM conflicts GROUP BY nearest_memory_id
+            ) c ON c.nearest_memory_id=p.id
+            ORDER BY p.updated_at DESC,p.id
+        """, (entity_id, limit + 1, offset)).fetchall()
+        relations = conn.execute("""
+            SELECT r.id,r.relation_type,r.confidence::float8 AS confidence,
+                   a.name AS from_name,b.name AS to_name,m.id AS source_memory_id,m.title AS source_title
+            FROM entity_relations r JOIN entities a ON a.id=r.from_entity_id
+            JOIN entities b ON b.id=r.to_entity_id
+            LEFT JOIN memories m ON m.id=r.source_memory_id
+                AND m.deleted_at IS NULL AND m.archived_at IS NULL
+            WHERE r.from_entity_id=%s OR r.to_entity_id=%s
+            ORDER BY r.updated_at DESC,r.id LIMIT %s OFFSET %s
+        """, (entity_id, entity_id, limit + 1, offset)).fetchall()
+    return {**entity, "memories": linked[:limit], "relations": relations[:limit],
+            "has_more": len(linked) > limit or len(relations) > limit}
 
 
 def create_entity(payload: dict[str, Any], actor: str, owner_id: str | None):

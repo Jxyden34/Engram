@@ -289,3 +289,77 @@ The backend/worker image adds `poppler-utils` so scanned documents can be raster
 Upload a 1-page scanned PDF and verify it reaches **ready**, with searchable OCR text and a reviewable source document. Ordinary searchable PDFs should retain text without OCR. An encrypted PDF, an unreadable/blank scan or a scanned PDF above the **8-page / 12 MiB** OCR cap must show a clear document error and must not invent facts.
 
 The original file stays available under document permissions; candidate memory creation remains a separate human approval. A PDF containing some selectable text uses the existing text extraction and does not OCR its remaining image-only pages in this increment. Larger mixed-media PDFs require follow-up work tracked in [#197](https://github.com/Jxyden34/Engram/issues/197).
+
+## v3.7.2 candidate
+
+Apply `db/migrations/022_agent_observations.sql` after migration 021, before
+restarting the API, scheduler and workers. The existing project schedule controls
+observations. Each scheduled run checks up to 100 active memories, resumes after
+the previous batch and starts over once the project has been covered. Review
+source or model changes in **Agent → Scans & schedule**. Refreshing enrichment
+requires an explicit action and uses the configured model. To roll back, pause
+schedules and restore the previous application images. The additional column,
+index and notification types can remain in place.
+
+### Project membership on the v3.7.2 branch
+
+Stop API and workers and verify a restorable database backup. First apply the
+six named preview migrations from the v3.7 branch in this order.
+
+1. 014_commercial_license.sql
+2. 015_team_workspaces.sql
+3. 016_branding.sql
+4. 017_setup.sql
+5. 018_reminders.sql
+6. 019_dream_lab.sql
+
+These are additional to the original 014–017 lifecycle migrations. Check
+the full filenames. Apply 020 through 022, then 023_memberships.sql.
+Existing preview roles are copied into the common membership table once.
+Team-only accounts receive no default project access. Existing non-admin accounts keep their default
+project access once. Reapplying the migration never invites newer accounts.
+Review legacy memberships, credentials and site administrators before allowing
+team use. Site administrators retain all-project access. Keys created without
+an owner are service credentials and require separate operator review.
+
+Open the target project, then Projects → Access. Site administrators assign
+owners, owners assign project admins, and admins can manage editors and viewers.
+Use an existing account name. The recipient accepts on Projects within seven
+days. Membership changes revoke project-bound keys, consent, pending codes and
+access and refresh tokens. New requests check role membership on every call.
+A viewer can read memories and documents, including through scoped MCP.
+An editor can also write and request deletion. Admins can review project metrics
+and audit records. Owners can additionally approve deletion. Project roles
+never confer site administration, key administration or connector management.
+
+For rollback, keep the site offline and restore the pre-change database and
+compatible application together. Older binaries lack membership enforcement.
+Reconcile any revocations since the backup before enabling access.
+Federation and directory provisioning remain disabled pending isolation review.
+
+### Photo capture
+
+Build a new iOS or Android preview with the native picker and image manipulator
+before testing images. The new runtime identifier separates these previews from
+old installations. Do not send this bundle to an older runtime. Verify camera
+denial, library, incoming shares, target project, cancellation, upload and OCR
+review on both platforms. Roll back using the preceding native build.
+
+### Project limits and retrieval consent
+
+Apply 024_project_limits.sql after 023. Both limits default to unlimited.
+On Projects, site administrators can set a project-wide memory limit and a
+per-account limit within that project. All non-deleted memories count,
+including archived memories. Unowned rows only count towards the project
+limit. Reducing a limit preserves existing data. Clear the limit to restore
+unlimited writes. The database also enforces limits on workers and restores.
+For rollback, save an export, remove limits in Projects and roll back together
+with the matching schema backup.
+
+Tracking is off by default. Each user opts in independently per project.
+Their consent time and first successful retrieval time are the only event
+data. The eligible memory must belong to that account, have been created
+after consent, and be returned from a signed-in get or search. No query,
+memory identifier or content is retained by this feature. Revoking permission
+or removing membership deletes that record. Project metrics expose counts
+and configured limits without usernames.

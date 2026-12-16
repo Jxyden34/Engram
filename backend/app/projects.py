@@ -5,12 +5,14 @@ from fastapi import HTTPException
 
 from app.database import DEFAULT_PROJECT_ID, connect, current_project_id, project_scope
 from app.embeddings import embed_literal
-from app import memories
+from app import memories, membership
 from app.security import Principal
 from app.util import json_text
 
 
 def list_projects(principal: Principal) -> list[dict]:
+    if principal.auth_type in {"session", "mobile"} and not principal.is_admin:
+        return membership.personal_projects(principal)
     with connect() as conn:
         rows = conn.execute(
             """SELECT p.id, p.slug, p.name, p.created_at
@@ -27,17 +29,21 @@ def resolve_project(principal: Principal, requested_id: str | None) -> str:
         bound = principal.project_id or DEFAULT_PROJECT_ID
         if requested_id and requested_id != bound:
             raise HTTPException(status_code=403, detail="Credential is bound to another project")
+        if principal.user_id and principal.project_id and not membership.constrain_bearer(principal):
+            raise HTTPException(403, "Project access was removed")
         return bound
     selected = requested_id or DEFAULT_PROJECT_ID
     try:
         UUID(selected)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid project ID") from None
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT id FROM projects WHERE id=%s AND (%s OR id=%s)",
-            (selected, principal.is_admin, DEFAULT_PROJECT_ID),
-        ).fetchone()
+    with project_scope(selected), connect() as conn:
+        row = conn.execute("SELECT id FROM projects WHERE id=%s", (selected,)).fetchone()
+        if not principal.is_admin:
+            role = membership.role_for(conn, principal.user_id)
+            principal.scopes = set(membership.allowed(role))
+            if not role:
+                row = None
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
     return str(row["id"])

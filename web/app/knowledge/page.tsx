@@ -7,8 +7,9 @@ import { api, dateText } from "@/lib/api";
 import { Entity, Graph, GraphEvent, entityColour, eventsForEntity, graphClusters, filterGraph, layoutGraph, matchesEntity, timelineEventCounts, timelineEventPage, GRAPH_TIMELINE_SAMPLE_LIMIT } from "@/lib/graph";
 
 type Detail = Entity & {
-  relations: { id: string; relation_type: string; from_name: string; to_name: string; confidence: number }[];
-  memories: { id: string; title: string; memory_type: string; importance: number }[];
+  relations: { id: string; relation_type: string; from_name: string; to_name: string; confidence: number; source_memory_id?: string; source_title?: string }[];
+  memories: { id: string; title: string; memory_type: string; importance: number; source_type: string; versions: number; conflicts: number }[];
+  has_more: boolean;
 };
 
 function TimelineEventList({ events }: { events: GraphEvent[] }) {
@@ -39,6 +40,9 @@ function TimelineEventList({ events }: { events: GraphEvent[] }) {
 export default function KnowledgePage() {
   const [graph, setGraph] = useState<Graph>({ nodes: [], edges: [] });
   const [entities, setEntities] = useState<Entity[]>([]);
+  const [mapPage, setMapPage] = useState(0);
+  const [detailPage, setDetailPage] = useState(0);
+  const [relationQuery, setRelationQuery] = useState("");
   const [limit, setLimit] = useState(80);
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
@@ -66,27 +70,27 @@ export default function KnowledgePage() {
     const controller = new AbortController();
     setLoading(true); setError("");
     Promise.all([
-      api<Graph>(`/api/v1/knowledge/graph?limit=${limit}`, { signal: controller.signal }),
+      api<Graph>(`/api/v1/knowledge/graph?limit=${limit}&offset=${mapPage * limit}&entity_type=${encodeURIComponent(type)}`, { signal: controller.signal }),
       api<Entity[]>("/api/v1/knowledge/entities?limit=250", { signal: controller.signal }),
     ]).then(([next, list]) => {
       if (controller.signal.aborted) return;
       const directory = new Map(list.map(entity => [entity.id, entity]));
       setGraph({ ...next, nodes: next.nodes.map(node => ({ ...directory.get(node.id), ...node })) });
       setEntities(list); setLoaded(true);
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message); })
+    }).catch(e => { if (!controller.signal.aborted) { setError(e.message); setGraph({ nodes: [], edges: [] }); setLoaded(false); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [limit, revision]);
+  }, [limit, mapPage, revision, type]);
 
   useEffect(() => {
     setDetail(null); setDetailError("");
     if (!selectedId) return;
     const controller = new AbortController();
-    api<Detail>(`/api/v1/knowledge/entities/${selectedId}`, { signal: controller.signal })
+    api<Detail>(`/api/v1/knowledge/entities/${selectedId}?limit=25&offset=${detailPage * 25}`, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setDetail(value); })
       .catch(e => { if (!controller.signal.aborted) setDetailError(e.message); });
     return () => controller.abort();
-  }, [selectedId, revision]);
+  }, [selectedId, detailPage, revision]);
 
   useEffect(() => {
     if (!showTimeline) {
@@ -120,8 +124,10 @@ export default function KnowledgePage() {
     [showTimeline, timelineEvents, selected],
   );
 
+  useEffect(() => { setDetailPage(0); setRelationQuery(""); }, [selectedId]);
+
   function clearSelection() { setSelectedId(""); setFocus(false); }
-  function resetFilters() { setQuery(""); setType(""); setConfidence(0); setFocus(false); }
+  function resetFilters() { setMapPage(0); setQuery(""); setType(""); setConfidence(0); setFocus(false); }
 
   async function enrich() {
     setEnriching(true); setError("");
@@ -147,7 +153,7 @@ export default function KnowledgePage() {
 
   return <>
     <Topbar eyebrow="Knowledge core" title="Memory graph" />
-    {error && <div className="errorBox" role="alert">{error}{loaded && " The previous map is still shown."} <button className="ghostButton" onClick={() => setRevision(v => v + 1)}>Retry</button></div>}
+    {error && <div className="errorBox" role="alert">{error} <button className="ghostButton" onClick={() => setRevision(v => v + 1)}>Retry</button></div>}
     {notice && <div className="successBox" role="status">{notice}</div>}
     <div className="knowledgeIntro">
       <p>Follow the people, projects and ideas that connect your memories.</p>
@@ -159,22 +165,27 @@ export default function KnowledgePage() {
     </div>
     <section className="knowledgeFilters" aria-label="Graph filters">
       <label className="knowledgeSearch"><span id="graph-search-label">Search loaded entities</span><input aria-labelledby="graph-search-label" className="input" type="search" placeholder="Find a name, idea or alias…" value={query} onChange={e => { setQuery(e.target.value); setFocus(false); }} /></label>
-      <label><span id="graph-type-label">Entity type</span><select aria-labelledby="graph-type-label" className="input" value={type} onChange={e => setType(e.target.value)}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+      <label><span id="graph-type-label">Entity type</span><select aria-labelledby="graph-type-label" className="input" value={type} onChange={e => { clearSelection(); setMapPage(0); setType(e.target.value); }}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
       <label><span id="graph-confidence-label">Relationship confidence</span><select aria-labelledby="graph-confidence-label" className="input" value={confidence} onChange={e => setConfidence(Number(e.target.value))}><option value={0}>All relationships</option><option value={.7}>70% and above</option><option value={.9}>90% and above</option></select></label>
-      <label><span id="graph-size-label">Map size</span><select aria-labelledby="graph-size-label" className="input" value={limit} disabled={loading} onChange={e => setLimit(Number(e.target.value))}>{[40, 80, 120].map(n => <option key={n} value={n}>Up to {n} entities</option>)}</select></label>
+      <label><span id="graph-size-label">Map size</span><select aria-labelledby="graph-size-label" className="input" value={limit} disabled={loading} onChange={e => { setMapPage(0); setLimit(Number(e.target.value)); }}>{[40, 80, 120].map(n => <option key={n} value={n}>Up to {n} entities</option>)}</select></label>
     </section>
     <div className="knowledgeExplorer">
       <section className="panel knowledgeMapPanel" aria-label="Relationship map" aria-busy={loading}>
         <div className="panelHead"><div><h2>Relationship map</h2><span className="meta" aria-live="polite">{visible.nodes.length} entities · {visible.edges.length} relationships{query.trim() && " · matches + neighbours"}{focus && " · focused connections"}{showTimeline && ` · ${timelineLoading ? "loading timeline" : `${timelineEvents.length} timeline events`}`}</span></div><div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}><button type="button" className="ghostButton" aria-pressed={showTimeline} onClick={() => setShowTimeline(on => !on)}>{showTimeline ? "✓ Timeline overlay" : "Timeline overlay"}</button><label className="knowledgeCheck"><input type="checkbox" checked={labels} onChange={e => setLabels(e.target.checked)} />All labels</label></div></div>
+        {(mapPage > 0 || graph.has_more) && <div className="row" role="group" aria-label="Map pages">
+          <button className="ghostButton" disabled={loading || !mapPage} onClick={() => { clearSelection(); setMapPage(mapPage - 1); }}>Previous map</button>
+          <span className="meta" aria-live="polite">Page {mapPage + 1}</span>
+          <button className="ghostButton" disabled={loading || !graph.has_more} onClick={() => { clearSelection(); setMapPage(mapPage + 1); }}>Next map</button>
+        </div>}
         {loading && !loaded ? <div className="networkEmpty" role="status">Building your map…</div> : visible.nodes.length ?
           <NetworkMap graph={visible} positions={positions} selectedId={selectedId} query={query} allLabels={labels} eventCounts={eventCounts} onSelect={setSelectedId} onClear={clearSelection} /> :
           <div className="networkEmpty"><span className="networkEmptyIcon" aria-hidden="true">◎</span><h3>{error && !loaded ? "Map unavailable" : graph.nodes.length ? "No entities match these filters" : "Your connections start here"}</h3><p>{error && !loaded ? "Retry loading the map above." : graph.nodes.length ? "Try a broader search or show all entity types." : "Enrich your memories to discover entities and their relationships, or add an entity yourself."}</p>{graph.nodes.length > 0 && <button className="ghostButton" onClick={resetFilters}>Clear filters</button>}</div>}
         {selectedId && <button className="ghostButton knowledgeMobileDetails" aria-controls="graph-inspector" onClick={() => document.getElementById("graph-inspector")?.focus()}>View entity details ↓</button>}
-        <div className="knowledgeLegend">{[...new Set(visible.nodes.map(n => n.entity_type))].sort().map(t => <button key={t} className="knowledgeType" onClick={() => setType(type === t ? "" : t)} aria-pressed={type === t}><i style={{ background: entityColour(t) }} />{t}</button>)}<span className="meta">Larger dots = more linked memories</span></div>
+        <div className="knowledgeLegend">{[...new Set(visible.nodes.map(n => n.entity_type))].sort().map(t => <button key={t} className="knowledgeType" onClick={() => { clearSelection(); setMapPage(0); setType(type === t ? "" : t); }} aria-pressed={type === t}><i style={{ background: entityColour(t) }} />{t}</button>)}<span className="meta">Larger dots = more linked memories</span></div>
         <div className="knowledgeClusters" aria-label="Connected entity groups">
           <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}><strong className="meta">Connected groups</strong><span className="meta">{connectedGroups.length} groups with 2+ entities, within this filtered project map</span></div>
           <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 8 }}>
-            {connectedGroups.slice(0, 8).map(group => <button key={group.id} type="button" className="ghostButton" onClick={() => { setSelectedId(group.id); setFocus(true); setQuery(""); setType(""); }} aria-label={`Inspect ${group.label} group with ${group.entityIds.length} linked entities`}>{group.label} · {group.entityIds.length}</button>)}
+            {connectedGroups.slice(0, 8).map(group => <button key={group.id} type="button" className="ghostButton" onClick={() => { setSelectedId(group.id); setFocus(true); setQuery(""); }} aria-label={`Inspect ${group.label} group with ${group.entityIds.length} linked entities`}>{group.label} · {group.entityIds.length}</button>)}
             {!connectedGroups.length && <span className="meta">No connected groups match the current filters.</span>}
             {connectedGroups.length > 8 && <span className="meta">Showing 8 of {connectedGroups.length} groups</span>}
           </div>
@@ -190,10 +201,21 @@ export default function KnowledgePage() {
               {detail.description && <p className="knowledgeDescription">{detail.description}</p>}
               {!!detail.aliases?.length && <p className="meta">Also known as {detail.aliases.join(", ")}</p>}
               <div className="knowledgeDetailStats"><span><strong>{detail.memories.length}</strong> memories shown</span><span><strong>{detail.relations.length}</strong> relationships shown</span></div>
-              <button className="ghostButton knowledgeFocus" disabled={!inMap} aria-pressed={focus} onClick={() => { setFocus(v => !v); setQuery(""); setType(""); }}>{focus ? "Show full map" : "Focus connections"}</button>
+              <button className="ghostButton knowledgeFocus" disabled={!inMap} aria-pressed={focus} onClick={() => { setFocus(v => !v); setQuery(""); }}>{focus ? "Show full map" : "Focus connections"}</button>
               {(!inMap || hiddenSelection) && <p className="meta">{!inMap ? "This entity is outside the current map sample. Increase the map size to explore more connections." : "Current filters hide this entity."}</p>}
               <h3>Relationships</h3>{!detail.relations.length && <p className="meta">No relationships yet.</p>}
-              {detail.relations.map(r => <div className="knowledgeRelation" key={r.id}><span>{r.from_name}</span><small>{r.relation_type.replaceAll("_", " ")} → <span>{Math.round(r.confidence * 100)}%</span></small><span>{r.to_name}</span></div>)}
+              {(detailPage > 0 || detail.has_more) && <div className="row" role="group" aria-label="Entity evidence pages">
+                <button className="ghostButton" disabled={!detailPage} onClick={() => setDetailPage(detailPage - 1)}>Previous</button>
+                <span className="meta" aria-live="polite">Page {detailPage + 1}</span>
+                <button className="ghostButton" disabled={!detail.has_more} onClick={() => setDetailPage(detailPage + 1)}>Next</button>
+              </div>}
+              {detail.relations.length > 0 && <input className="input" type="search" aria-label="Filter relationships on this page"
+                placeholder="Filter connections on this page" value={relationQuery} onChange={e => setRelationQuery(e.target.value)} />}
+              {detail.relations.filter(r => [r.from_name, r.relation_type.replaceAll("_", " "), r.to_name]
+                .join(" ").toLowerCase().includes(relationQuery.trim().toLowerCase())).map(r => <div key={r.id}>
+                <div className="knowledgeRelation"><span>{r.from_name}</span><small>{r.relation_type.replaceAll("_", " ")} → <span>{Math.round(r.confidence * 100)}%</span></small><span>{r.to_name}</span></div>
+                {r.source_memory_id && <a className="meta" href={`/memories/${r.source_memory_id}`}>Source · {r.source_title}</a>}
+              </div>)}
               {showTimeline && <section aria-label="Entity-linked timeline events">
                 <h3>Timeline connections</h3>
                 {timelineLoading && <p role="status" className="meta">Loading project events…</p>}
@@ -204,7 +226,11 @@ export default function KnowledgePage() {
                 </>}
               </section>}
               <h3>Linked memories</h3>{!detail.memories.length && <p className="meta">No linked memories yet.</p>}
-              {detail.memories.map(m => <a className="entityMemory" href={`/memories/${m.id}`} key={m.id}><strong>{m.title}</strong><span>{m.memory_type} · {m.importance}/10</span></a>)}
+              {detail.memories.map(m => <div key={m.id}>
+                <a className="entityMemory" href={`/memories/${m.id}`}><strong>{m.title}</strong><span>{m.source_type} · {m.importance}/10</span></a>
+                <div className="row" style={{flexWrap: "wrap", gap: 8}}>{m.conflicts > 0 && <a className="badge pending" href="/imports">{m.conflicts} pending {m.conflicts === 1 ? "conflict" : "conflicts"} · Review</a>}
+                {m.versions > 0 && <a className="meta" href={`/memories/${m.id}#history`}>View history · {m.versions} prior {m.versions === 1 ? "version" : "versions"}</a>}</div>
+              </div>)}
             </>}
           </div>
         </> : <>

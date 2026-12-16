@@ -1,10 +1,12 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import ProjectUsage from "@/components/ProjectUsage";
+import ProjectAccess from "@/components/ProjectAccess";
 import Topbar from "@/components/Topbar";
 import { api, dateText } from "@/lib/api";
 
-type Project = { id: string; slug: string; name: string };
+type Project = { id: string; slug: string; role?: string; name: string };
 type SearchResult = { id: string; title: string; content: string; project_id: string; project_name: string; search_score: number };
 type Retention = { retention_days: number | null; candidates: { id: string; title: string; updated_at: string }[] };
 
@@ -16,6 +18,7 @@ export default function ProjectsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [activeId, setActiveId] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retentionProject, setRetentionProject] = useState("");
@@ -26,9 +29,9 @@ export default function ProjectsPage() {
   async function load() {
     try {
       const [items, me] = await Promise.all([
-        api<Project[]>("/api/v1/projects"), api<{ is_admin: boolean }>("/api/v1/auth/me"),
+        api<Project[]>("/api/v1/projects"), api<{ is_admin: boolean; project_id: string }>("/api/v1/auth/me"),
       ]);
-      setProjects(items); setIsAdmin(me.is_admin);
+      setActiveId(me.project_id); setProjects(items); setIsAdmin(me.is_admin);
     }
     catch (e: any) { setError(e.message); }
   }
@@ -102,6 +105,8 @@ export default function ProjectsPage() {
         <button className="ghostButton" onClick={() => openProject(project.id)}>Open project</button>
       </div>)}
     </section>
+    {projects.filter(p => p.id === activeId).map(p => <ProjectUsage key={p.id} site={isAdmin} name={p.name} projectId={p.id} />)}
+    <ProjectAccess current={projects.find(p => p.id === activeId)} site={isAdmin} open={openProject} />
     {isAdmin && <section className="panel"><div className="panelHead"><h2>Search selected projects</h2></div>
       <p className="meta">Choose projects above. Results show their source project and open there.</p>
       <form className="searchBar" onSubmit={search}>

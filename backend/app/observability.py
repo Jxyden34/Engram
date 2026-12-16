@@ -110,6 +110,9 @@ def project_snapshot():
                 FROM documents WHERE deleted_at IS NULL""").fetchone())
             usage = dict(conn.execute("""SELECT
                 (SELECT count(*) FROM memories WHERE deleted_at IS NULL) AS memories,
+                (SELECT memory_limit FROM project_limits) AS memory_limit,
+                (SELECT user_limit FROM project_limits) AS user_limit,
+                (SELECT count(*) FROM activation_consent WHERE retrieved_at IS NOT NULL) AS activations,
                 (SELECT count(*) FROM documents WHERE deleted_at IS NULL) AS documents
             """).fetchone())
             candidates = dict(conn.execute("""WITH candidates AS (
@@ -164,6 +167,9 @@ def prometheus_metrics() -> str:
     if project["status"] == "ok":
         for name, value in (
             ("memory_count", project["usage"]["memories"]),
+            ("memory_limit", project["usage"].get("memory_limit")),
+            ("user_memory_limit", project["usage"].get("user_limit")),
+            ("consented_activations", project["usage"].get("activations")),
             ("document_count", project["usage"]["documents"]),
             ("document_bytes", project["documents"]["stored_document_bytes"]),
             ("failed_documents", project["documents"]["failed"]),

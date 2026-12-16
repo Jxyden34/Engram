@@ -9,6 +9,11 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 12
     mobile_session_ttl_days: int = 30
     max_upload_mb: int = 50
+    media_encryption_key: str | None = None
+    media_retention_days: int = 7
+    commercial_license_public_key_path: str = "/run/secrets/commercial-license-public.pem"
+    commercial_license_purchase_url: str | None = None
+    setup_bootstrap_token_file: str = '/run/secrets/setup-token'
     bulk_max_files: int = 1000
     bulk_max_total_mb: int = 500
     zip_max_expanded_mb: int = 500
@@ -25,6 +30,14 @@ class Settings(BaseSettings):
     github_app_id: str | None = None
     github_app_private_key_path: str = "/run/secrets/github-app.pem"
     github_webhook_secret: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: str | None = None
+    dropbox_client_id: str | None = None
+    dropbox_client_secret: str | None = None
+    notion_client_id: str | None = None
+    notion_client_secret: str | None = None
+    drive_client_id: str | None = None
+    drive_client_secret: str | None = None
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: str | None = None
     google_calendar_client_id: str | None = None

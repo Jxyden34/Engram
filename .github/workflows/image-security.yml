@@ -1,0 +1,114 @@
+name: Image security and provenance
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 2"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    name: Build, scan and record application images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE_PREFIX: local/engram
+      IMAGE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build exact-commit application images
+        run: |
+          set -euo pipefail
+          docker build --pull --build-arg LIBRARY_REGISTRY=mirror.gcr.io --tag "$IMAGE_PREFIX-api:$IMAGE_SHA" backend
+          docker build --pull --build-arg LIBRARY_REGISTRY=mirror.gcr.io --tag "$IMAGE_PREFIX-web:$IMAGE_SHA" web
+          docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}'
+          docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}'
+
+      - name: Scan API image for critical vulnerabilities
+        id: scan_api
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            mirror.gcr.io/aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-api.sarif \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE_PREFIX-api:$IMAGE_SHA"
+
+      - name: Scan web image for critical vulnerabilities
+        id: scan_web
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            mirror.gcr.io/aquasec/trivy:0.68.2@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 image --scanners vuln --format sarif --output trivy-web.sarif \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE_PREFIX-web:$IMAGE_SHA"
+
+      - name: Upload Trivy results
+        if: always() && hashFiles('trivy-api.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-api.sarif
+          category: trivy-api
+
+      - name: Upload web Trivy results
+        if: always() && hashFiles('trivy-web.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-web.sarif
+          category: trivy-web
+
+      - name: Install pinned Syft SBOM generator
+        uses: anchore/sbom-action/download-syft@da167eac915b4e86f08b264dbdbc867b61be6f0c # v0.20.5
+
+      - name: Generate SPDX SBOMs
+        run: |
+          set -euo pipefail
+          syft "$IMAGE_PREFIX-api:$IMAGE_SHA" -o spdx-json=engram-api-$IMAGE_SHA.spdx.json
+          syft "$IMAGE_PREFIX-web:$IMAGE_SHA" -o spdx-json=engram-web-$IMAGE_SHA.spdx.json
+          test -s "engram-api-$IMAGE_SHA.spdx.json"
+          test -s "engram-web-$IMAGE_SHA.spdx.json"
+
+      - name: Record immutable image digests
+        run: |
+          set -euo pipefail
+          api_id="$(docker image inspect "$IMAGE_PREFIX-api:$IMAGE_SHA" --format '{{.Id}}')"
+          web_id="$(docker image inspect "$IMAGE_PREFIX-web:$IMAGE_SHA" --format '{{.Id}}')"
+          jq -n \
+            --arg commit "$IMAGE_SHA" \
+            --arg api "$api_id" \
+            --arg web "$web_id" \
+            '{commit: $commit, images: {api: {local_image_id: $api}, web: {local_image_id: $web}}, note: "Local build IDs are recorded here; registry digests and signed attestations are captured only by the private release pipeline."}' \
+            > image-digests-$IMAGE_SHA.json
+
+      - name: Upload SBOMs and image metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-image-security-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            engram-*.spdx.json
+            image-digests-*.json
+            trivy-*.sarif
+
+      - name: Require both critical vulnerability scans to pass
+        if: always()
+        env:
+          API_SCAN: ${{ steps.scan_api.outcome }}
+          WEB_SCAN: ${{ steps.scan_web.outcome }}
+        run: |
+          test "$API_SCAN" = success && test "$WEB_SCAN" = success

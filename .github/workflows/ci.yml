@@ -12,6 +12,28 @@ permissions:
   contents: read
 
 jobs:
+  edition-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Package Personal and Commercial customer builds
+        run: python scripts/package-editions.py
+      - name: Validate extracted edition builds
+        run: |
+          for edition in personal commercial; do
+            mkdir -p "/tmp/engram-$edition"
+            unzip -q "dist/editions/engram-$(cat VERSION)-$edition.zip" -d "/tmp/engram-$edition"
+            cp "/tmp/engram-$edition/.env.example" "/tmp/engram-$edition/.env"
+            (cd "/tmp/engram-$edition" && docker compose config --quiet)
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engram-customer-editions
+          path: dist/editions/*
+
   dr-monitor:
     runs-on: ubuntu-latest
     steps:
@@ -71,7 +93,9 @@ jobs:
 
     services:
       postgres:
-        image: "pgvector/pgvector:0.8.6-pg18-trixie@sha256:78bf48b801e792f99e3ac62b5036fd3876e9be48afda16c1e331af1c75ceb2ff"
+        # Hosted runners may be rate-limited before any workflow step runs.
+        # The registry mirror serves the same immutable service digests.
+        image: "mirror.gcr.io/pgvector/pgvector:0.8.6-pg18-trixie@sha256:78bf48b801e792f99e3ac62b5036fd3876e9be48afda16c1e331af1c75ceb2ff"
         env:
           POSTGRES_DB: engram
           POSTGRES_USER: engram
@@ -85,7 +109,7 @@ jobs:
           --health-retries 10
 
       redis:
-        image: "redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0"
+        image: "mirror.gcr.io/library/redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0"
         ports:
           - 6379:6379
         options: >-
@@ -132,32 +156,17 @@ jobs:
             psql -v ON_ERROR_STOP=1 -U engram -d engram \
             < db/migrations/013_project_briefs.sql
 
-          docker exec -i \
-            "${{ job.services.postgres.id }}" \
-            psql -v ON_ERROR_STOP=1 -U engram -d engram \
-            < db/migrations/014_memory_archival.sql
 
-          docker exec -i \
-            "${{ job.services.postgres.id }}" \
-            psql -v ON_ERROR_STOP=1 -U engram -d engram \
-            < db/migrations/015_cluster_review.sql
+          for migration in db/migrations/0{14..20}_*.sql; do
+            test -f "$migration" || continue
+            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U engram -d engram < "$migration"
+          done
 
-          docker exec -i \
-            "${{ job.services.postgres.id }}" \
-            psql -v ON_ERROR_STOP=1 -U engram -d engram \
-            < db/migrations/016_memory_pinning.sql
-
-          docker exec -i \
-            "${{ job.services.postgres.id }}" \
-            psql -v ON_ERROR_STOP=1 -U engram -d engram \
-            < db/migrations/017_lifecycle_undo.sql
-
-          docker exec -i \
-            "${{ job.services.postgres.id }}" \
-            psql -v ON_ERROR_STOP=1 -U engram -d engram \
-            < db/migrations/020_project_retention.sql
 
           docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U engram -d engram < db/migrations/021_notifications.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U engram -d engram < db/migrations/022_agent_observations.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U engram -d engram < db/migrations/023_memberships.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U engram -d engram < db/migrations/024_project_limits.sql
 
       - uses: actions/setup-python@v7
         with:
@@ -172,6 +181,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
+
+      - name: Install recording test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg util-linux
 
       - name: Compile Python
         run: python -m compileall -q backend/app backend/scripts backend/tests
@@ -278,11 +290,20 @@ jobs:
 
       - name: Verify external runtime images are pullable
         run: |
-          docker compose pull db redis ollama gateway minio
-          docker pull docker.io/pgsty/mc@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
+          set -euo pipefail
+          mc=$(awk '/^FROM docker.io\/pgsty\/mc@sha256:/ {print $2}' ops/minio-init/Dockerfile)
+          [[ "$mc" =~ ^docker.io/pgsty/mc@sha256:[0-9a-f]{64}$ ]]
+          if ! (docker compose pull db redis ollama gateway minio && docker pull "$mc") >"$RUNNER_TEMP/pull.log" 2>&1; then
+            cat "$RUNNER_TEMP/pull.log"
+            grep -Eqi '429|too many requests|failed to authorize|authentication required' "$RUNNER_TEMP/pull.log" || exit 1
+            echo "::warning::Docker Hub throttled or refused a public pull. Retrying identical digests on mirror.gcr.io."
+            python scripts/ci-image-mirror.py
+            docker compose pull db redis ollama gateway minio
+            docker pull "mirror.gcr.io/${mc#docker.io/}"
+          fi
 
       - name: Build object storage helper images
-        run: docker compose build object-backup minio-init
+        run: docker compose build --build-arg LIBRARY_REGISTRY=mirror.gcr.io object-backup minio-init
 
       - name: Smoke test S3 bucket initialization
         run: |
@@ -293,6 +314,14 @@ jobs:
 
       - name: Build application images
         run: >
-          docker compose build
+          docker compose build --build-arg LIBRARY_REGISTRY=mirror.gcr.io
           api worker connector-scheduler web
           db-backup dr-monitor
+
+      - name: Verify Community and Commercial artifacts
+        run: |
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-community --build-arg ENGRAM_EDITION=community backend
+          docker run --rm engram-community python -c "from pathlib import Path; from app.edition import get_edition; assert get_edition() == 'community'; assert not Path('/srv/app/commercial').exists(); assert not Path('/srv/scripts/commercial_license.py').exists()"
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-commercial --build-arg ENGRAM_EDITION=commercial backend
+          docker run --rm engram-commercial python -c "from pathlib import Path; from app.edition import get_edition; assert get_edition() == 'commercial'; assert Path('/srv/app/commercial/licensing.py').is_file(); assert not Path('/srv/scripts/commercial_license.py').exists()"
+          docker build --build-arg LIBRARY_REGISTRY=mirror.gcr.io -t engram-licence-owner -f backend/owner/Dockerfile backend

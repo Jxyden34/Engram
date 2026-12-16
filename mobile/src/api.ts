@@ -37,9 +37,10 @@ export async function login(origin: string, username: string, password: string) 
 }
 
 export async function api<T>(session: Session, path: string, method = 'GET', body?: object): Promise<T> {
+  const multipart = body instanceof FormData;
   return response<T>(await fetch(`${session.origin}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${session.token}`, 'X-Engram-Project': session.projectId, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: { Authorization: `Bearer ${session.token}`, 'X-Engram-Project': session.projectId, ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
   }));
 }
