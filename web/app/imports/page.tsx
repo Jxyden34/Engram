@@ -232,7 +232,9 @@ export default function MemoryInboxPage() {
                 <div className="candidateScore">{Math.round(Number(candidate.confidence || 0) * 100)}%<span>confidence</span></div>
               </div>
               <p>{candidate.content}</p>
-              <div className="meta">{candidate.memory_type} · importance {candidate.importance}/10 · {candidate.origin === "chatgpt" ? candidate.conversation_title || candidate.source_filename : candidate.source_filename}</div>
+              <div className="meta">{candidate.memory_type} · importance {candidate.importance}/10 · {candidate.origin === "chatgpt"
+                ? candidate.conversation_title || candidate.source_filename
+                : [candidate.connector_name, candidate.source_title || candidate.source_filename].filter(Boolean).join(" · ")}</div>
               {candidate.source_excerpt && <blockquote className="sourceExcerpt">{candidate.source_excerpt}</blockquote>}
               {candidate.nearest_memory_title && <div className="comparisonBox">
                 <span className="meta">Closest existing memory{candidate.nearest_similarity != null ? ` · ${Math.round(Number(candidate.nearest_similarity) * 100)}% similarity` : ""}</span>

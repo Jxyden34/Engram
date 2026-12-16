@@ -88,17 +88,28 @@ def _save_version(conn,memory_id: str,snapshot: dict,actor: str,reason: str|None
     conn.execute("INSERT INTO memory_versions(memory_id,version_no,snapshot,actor,reason) VALUES (%s,%s,%s::jsonb,%s,%s)",(memory_id,version,json_text(snapshot),actor,reason))
 
 
-def create(payload: dict[str,Any],actor: str,owner_id: str|None):
+def insert_memory(conn, payload: dict[str, Any], actor: str, owner_id: str | None, vector):
+    """Insert in the caller's transaction. Queue enrichment only after commit."""
+    if vector is None:
+        vector = embed_literal(f"{payload['title']}\n{payload['content']}")
     tags=sorted({tag.strip().lower() for tag in payload.get("tags",[]) if tag.strip()})
-    vector=embed_literal(f"{payload['title']}\n{payload['content']}")
     trust=payload.get("source_trust")
     if trust is None: trust=_default_source_trust(payload.get("source_type","manual"))
+    row=conn.execute(f"""
+      INSERT INTO memories(owner_id,title,content,memory_type,importance,confidence,tags,source_type,source_ref,metadata,created_by,updated_by,embedding,valid_from,valid_to,supersedes_memory_id,source_trust)
+      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s::vector,%s,%s,%s,%s) RETURNING {MEMORY_FIELDS}
+    """,(owner_id,payload["title"],payload["content"],payload.get("memory_type","general"),payload.get("importance",5),payload.get("confidence",1.0),tags,payload.get("source_type","manual"),payload.get("source_ref"),json_text(payload.get("metadata",{})),actor,actor,vector,payload.get("valid_from"),payload.get("valid_to"),payload.get("supersedes_memory_id"),trust)).fetchone()
+    result = dict(row)
+    result["memory_score"] = _score(result)
+    return result
+
+
+def create(payload: dict[str, Any], actor: str, owner_id: str | None):
+    vector = embed_literal(f"{payload['title']}\n{payload['content']}")
     with connect() as conn:
-        row=conn.execute(f"""
-          INSERT INTO memories(owner_id,title,content,memory_type,importance,confidence,tags,source_type,source_ref,metadata,created_by,updated_by,embedding,valid_from,valid_to,supersedes_memory_id,source_trust)
-          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s::vector,%s,%s,%s,%s) RETURNING {MEMORY_FIELDS}
-        """,(owner_id,payload["title"],payload["content"],payload.get("memory_type","general"),payload.get("importance",5),payload.get("confidence",1.0),tags,payload.get("source_type","manual"),payload.get("source_ref"),json_text(payload.get("metadata",{})),actor,actor,vector,payload.get("valid_from"),payload.get("valid_to"),payload.get("supersedes_memory_id"),trust)).fetchone(); conn.commit()
-    result=dict(row); result["memory_score"]=_score(result); _queue_enrichment(str(row["id"]),actor); return result
+        result = insert_memory(conn, payload, actor, owner_id, vector)
+    _queue_enrichment(str(result["id"]), actor)
+    return result
 
 
 def update(memory_id: str,changes: dict[str,Any],actor: str):

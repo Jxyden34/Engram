@@ -10,7 +10,7 @@ from rq import Queue
 from app.config import settings
 from app.database import connect, current_project_id, project_job
 from app.embeddings import embed
-from app.memories import create as create_memory
+from app.memories import insert_memory, _queue_enrichment
 from app.util import vector_literal
 from app.chatgpt_import import (
     DURABLE_MEMORY_SYSTEM,
@@ -197,7 +197,7 @@ def process_document_job(job_id: str):
             SELECT j.*, d.filename
             FROM document_memory_jobs j
             JOIN documents d ON d.id=j.document_id
-            WHERE j.id=%s
+            WHERE j.id=%s AND d.deleted_at IS NULL
             """,
             (job_id,),
         ).fetchone()
@@ -286,6 +286,9 @@ def process_document_job(job_id: str):
                 excerpt = (excerpt + f"\nComparison hint: {reason}").strip()
 
             with connect() as conn:
+                if not conn.execute("SELECT id FROM documents WHERE id=%s AND deleted_at IS NULL FOR SHARE",
+                                    (job["document_id"],)).fetchone():
+                    raise RuntimeError("Source retired during analysis")
                 conn.execute(
                     """
                     INSERT INTO document_candidate_memories(
@@ -387,6 +390,8 @@ def list_candidates(status="pending", comparison=None, limit=300, offset=0):
                    c.nearest_memory_id, c.nearest_similarity, c.comparison,
                    c.status, c.created_at,
                    d.filename AS source_filename,
+                   d.source_metadata->>'title' AS source_title,
+                   d.source_metadata->>'connector_name' AS connector_name,
                    m.title AS nearest_memory_title,
                    m.content AS nearest_memory_content,
                    (c.nearest_memory_id IS NULL OR m.id IS NOT NULL) AS _nearest_visible
@@ -452,7 +457,7 @@ def update_candidate(candidate_id: str, changes: dict[str, Any]):
                 confidence=%s, tags=%s, source_excerpt=%s,
                 embedding=%s::vector, nearest_memory_id=%s,
                 nearest_similarity=%s, comparison=%s, updated_at=now()
-            WHERE id=%s
+            WHERE id=%s AND status='pending' AND updated_at=%s
             RETURNING *
             """,
             (
@@ -467,9 +472,11 @@ def update_candidate(candidate_id: str, changes: dict[str, Any]):
                 nearest["id"] if nearest else None,
                 nearest["similarity"] if nearest else None,
                 comparison,
-                candidate_id,
+                candidate_id, existing['updated_at'],
             ),
         ).fetchone()
+        if not row:
+            raise HTTPException(status_code=409, detail="Candidate changed. Reload before editing.")
         conn.commit()
 
     return dict(row)
@@ -486,49 +493,50 @@ def accept_candidate(candidate_id: str, actor: str):
             FROM document_candidate_memories c
             JOIN documents d ON d.id=c.document_id
             WHERE c.id=%s AND d.deleted_at IS NULL
-            FOR UPDATE
+            FOR UPDATE OF c FOR SHARE OF d
             """,
             (candidate_id,),
         ).fetchone()
 
-    if not candidate:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    if candidate["status"] != "pending":
-        raise HTTPException(status_code=409, detail=f"Candidate already {candidate['status']}")
+        if not candidate:
+            raise HTTPException(status_code=404, detail="Candidate not found")
+        if candidate["status"] != "pending":
+            raise HTTPException(status_code=409, detail=f"Candidate already {candidate['status']}")
 
-    candidate = _visible_candidate(candidate)
-    memory = create_memory(
-        {
-            "title": candidate["title"],
-            "content": candidate["content"],
-            "memory_type": candidate["memory_type"],
-            "importance": candidate["importance"],
-            "confidence": candidate["confidence"],
-            "tags": candidate["tags"],
-            "source_type": (
-                "github_import" if candidate["source_type"] == "github"
-                else "browser_capture" if candidate["source_type"] == "browser_capture"
-                else "document_import"
-            ),
-            "source_ref": candidate["source_ref"] or f"document://{candidate['document_id']}",
-            "metadata": {
-                "document_candidate_id": str(candidate["id"]),
-                "source_document_id": str(candidate["document_id"]),
-                "source_filename": candidate["filename"],
-                "source_content_type": candidate["content_type"],
-                "source_chunk_start": candidate["source_chunk_start"],
-                "source_chunk_end": candidate["source_chunk_end"],
-                "source_excerpt": candidate["source_excerpt"],
-                "original_source_type": candidate["source_type"],
-                "original_source_ref": candidate["source_ref"],
-                "original_source_metadata": candidate["source_metadata"],
+        candidate = _visible_candidate(candidate)
+        memory = insert_memory(
+            conn,
+            {
+                "title": candidate["title"],
+                "content": candidate["content"],
+                "memory_type": candidate["memory_type"],
+                "importance": candidate["importance"],
+                "confidence": candidate["confidence"],
+                "tags": candidate["tags"],
+                "source_type": (
+                    "github_import" if candidate["source_type"] == "github"
+                    else "browser_capture" if candidate["source_type"] == "browser_capture"
+                    else "document_import"
+                ),
+                "source_ref": candidate["source_ref"] or f"document://{candidate['document_id']}",
+                "metadata": {
+                    "document_candidate_id": str(candidate["id"]),
+                    "source_document_id": str(candidate["document_id"]),
+                    "source_filename": candidate["filename"],
+                    "source_content_type": candidate["content_type"],
+                    "source_chunk_start": candidate["source_chunk_start"],
+                    "source_chunk_end": candidate["source_chunk_end"],
+                    "source_excerpt": candidate["source_excerpt"],
+                    "original_source_type": candidate["source_type"],
+                    "original_source_ref": candidate["source_ref"],
+                    "original_source_metadata": candidate["source_metadata"],
+                },
             },
-        },
-        actor,
-        str(candidate["owner_id"]) if candidate["owner_id"] else None,
-    )
+            actor,
+            str(candidate["owner_id"]) if candidate["owner_id"] else None,
+            candidate["embedding"],
+        )
 
-    with connect() as conn:
         conn.execute(
             """
             UPDATE document_candidate_memories
@@ -538,8 +546,8 @@ def accept_candidate(candidate_id: str, actor: str):
             """,
             (actor, memory["id"], candidate_id),
         )
-        conn.commit()
 
+    _queue_enrichment(str(memory["id"]), actor)
     return memory
 
 
@@ -570,6 +578,7 @@ def accept_safe(actor: str):
             SELECT id
             FROM document_candidate_memories
             WHERE status='pending'
+              AND EXISTS (SELECT 1 FROM documents d WHERE d.id=document_candidate_memories.document_id AND d.deleted_at IS NULL)
               AND confidence >= 0.85
               AND (comparison='new' OR comparison IS NULL)
               AND (nearest_similarity IS NULL OR nearest_similarity < 0.78)
