@@ -1148,9 +1148,9 @@ def document_memory_accept_safe(request: Request):
 
 
 @app.get("/api/v1/knowledge/graph")
-def knowledge_graph(request: Request, limit: int = 60):
+def knowledge_graph(request: Request, limit: int = 60, offset: int = 0):
     require(request, "memory:read")
-    return knowledge.graph(limit)
+    return knowledge.graph(limit, offset)
 
 
 @app.get("/api/v1/knowledge/entities")
@@ -1168,9 +1168,9 @@ def knowledge_entity_create(body: EntityCreate, request: Request):
 
 
 @app.get("/api/v1/knowledge/entities/{entity_id}")
-def knowledge_entity_get(entity_id: str, request: Request):
+def knowledge_entity_get(entity_id: UUID, request: Request, offset: int = 0, limit: int = 100):
     require(request, "memory:read")
-    return knowledge.get_entity(entity_id)
+    return knowledge.get_entity(str(entity_id), offset, limit)
 
 
 @app.post("/api/v1/knowledge/enrich-all", status_code=202)

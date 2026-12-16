@@ -6,7 +6,7 @@ export type Relation = {
   id: string; from_entity_id: string; to_entity_id: string;
   relation_type: string; confidence: number;
 };
-export type Graph = { nodes: Entity[]; edges: Relation[] };
+export type Graph = { nodes: Entity[]; edges: Relation[]; has_more?: boolean };
 export type Point = { x: number; y: number };
 
 export const typeColours: Record<string, string> = {
