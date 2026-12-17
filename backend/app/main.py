@@ -1414,7 +1414,7 @@ def gmail_callback(request: Request):
     connector_id, email_address = connectors.finish_gmail_oauth(
         state, request.query_params.get("code", ""), session_hash
     )
-    log(principal.actor, "connector.created", "connector", connector_id, request,
+    log(principal.actor, "connector.consent", "connector", connector_id, request,
         new_data={"connector_type": "gmail", "email_address": email_address})
     return RedirectResponse("/connectors?gmail=connected", status_code=303,
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})

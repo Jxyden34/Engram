@@ -2,21 +2,26 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from app import connectors
 
 
-def test_backfill_preserves_labels_and_bounds_message_requests():
+@pytest.mark.parametrize("query,prefix", [
+    ("newer_than:30d", ""),
+    ("from:example.org OR is:starred", "(from:example.org OR is:starred) "),
+])
+def test_backfill_preserves_labels_and_bounds_message_requests(query, prefix):
     synced = []
     connector = {
-        "config": {"email_address": "test@example.invalid", "query": "newer_than:30d",
+        "config": {"email_address": "test@example.invalid", "query": query,
                    "label_ids": ["STARRED"], "max_messages_per_sync": 2},
     }
     first = int(datetime(2025, 4, 10, tzinfo=timezone.utc).timestamp())
 
     def handle(request):
         if request.url.path.endswith("/messages"):
-            assert request.url.params["q"] == f"after:{first - 1} before:{first + 86400}"
+            assert request.url.params["q"] == f"{prefix}after:{first - 1} before:{first + 86400}"
             assert request.url.params.get_list("labelIds") == ["STARRED"]
             return httpx.Response(200, json={"messages": [{"id": "first"}, {"id": "gone"}, {"id": "extra"}]})
         if request.url.path.endswith("/first"):

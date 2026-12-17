@@ -17,7 +17,7 @@ from app.observability import timed
 from app.database import connect, current_project_id, project_job
 from app.documents import get_document, minio_client
 from app.embeddings import embed, embed_literal
-from app.memories import create as create_memory
+from app.memories import insert_memory, _queue_enrichment
 from app.util import json_text, vector_literal
 
 
@@ -691,7 +691,9 @@ def candidate_stats():
         rows = conn.execute(
             """
             SELECT status, coalesce(comparison, 'new') AS comparison, count(*) AS count
-            FROM candidate_memories
+            FROM candidate_memories c
+            WHERE EXISTS (SELECT 1 FROM chat_import_jobs j JOIN documents d ON d.id=j.source_document_id
+                          WHERE j.id=c.import_job_id AND d.deleted_at IS NULL)
             GROUP BY status, coalesce(comparison, 'new')
             """
         ).fetchall()
@@ -713,7 +715,7 @@ def list_candidates(
     limit: int = 200,
     offset: int = 0,
 ):
-    clauses = ["c.status=%s"]
+    clauses = ["c.status=%s", "d.deleted_at IS NULL"]
     params: list[Any] = [status]
     if comparison:
         clauses.append("c.comparison=%s")
@@ -790,7 +792,7 @@ def update_candidate(candidate_id: str, changes: dict[str, Any]):
             SET title=%s, content=%s, memory_type=%s, importance=%s, confidence=%s,
                 tags=%s, embedding=%s::vector, nearest_memory_id=%s,
                 nearest_similarity=%s, comparison=%s, source_excerpt=%s, updated_at=now()
-            WHERE id=%s AND status='pending'
+            WHERE id=%s AND status='pending' AND updated_at=%s
             RETURNING *
             """,
             (
@@ -805,11 +807,11 @@ def update_candidate(candidate_id: str, changes: dict[str, Any]):
                 nearest["similarity"] if nearest else None,
                 comparison,
                 excerpt[:2400] or None,
-                candidate_id,
+                candidate_id, existing['updated_at'],
             ),
         ).fetchone()
         if not row:
-            raise HTTPException(status_code=404, detail="Pending candidate not found")
+            raise HTTPException(status_code=409, detail="Candidate changed. Reload before editing.")
         conn.commit()
     return dict(row)
 
@@ -819,7 +821,10 @@ def get_candidate(candidate_id: str):
         row = conn.execute(
             """SELECT c.*, (c.nearest_memory_id IS NULL OR EXISTS (
                 SELECT 1 FROM memories m WHERE m.id=c.nearest_memory_id AND m.deleted_at IS NULL
-            )) AS _nearest_visible FROM candidate_memories c WHERE c.id=%s""",
+            )) AS _nearest_visible FROM candidate_memories c
+            JOIN chat_import_jobs j ON j.id=c.import_job_id
+            JOIN documents d ON d.id=j.source_document_id
+            WHERE c.id=%s AND d.deleted_at IS NULL""",
             (candidate_id,),
         ).fetchone()
     if not row:
@@ -839,8 +844,8 @@ def accept_candidate(candidate_id: str, actor: str):
             JOIN chat_import_conversations ic ON ic.id=c.import_conversation_id
             JOIN chat_import_jobs j ON j.id=c.import_job_id
             JOIN documents d ON d.id=j.source_document_id
-            WHERE c.id=%s
-            FOR UPDATE
+            WHERE c.id=%s AND d.deleted_at IS NULL
+            FOR UPDATE OF c FOR SHARE OF d
             """,
             (candidate_id,),
         ).fetchone()
@@ -849,47 +854,48 @@ def accept_candidate(candidate_id: str, actor: str):
         if candidate["status"] != "pending":
             raise HTTPException(status_code=409, detail=f"Candidate already {candidate['status']}")
 
-    candidate = _visible_candidate(candidate)
-    source_ref = (
-        f"chatgpt://conversation/{candidate['external_conversation_id']}"
-        if candidate["external_conversation_id"]
-        else f"chatgpt://import/{candidate['import_conversation_id']}"
-    )
+        candidate = _visible_candidate(candidate)
+        source_ref = (
+            f"chatgpt://conversation/{candidate['external_conversation_id']}"
+            if candidate["external_conversation_id"]
+            else f"chatgpt://import/{candidate['import_conversation_id']}"
+        )
 
-    memory = create_memory(
-        {
-            "title": candidate["title"],
-            "content": candidate["content"],
-            "memory_type": candidate["memory_type"],
-            "importance": candidate["importance"],
-            "confidence": candidate["confidence"],
-            "tags": candidate["tags"],
-            "source_type": "chatgpt_import",
-            "source_ref": source_ref,
-            "metadata": {
-                "candidate_memory_id": str(candidate["id"]),
-                "source_document_id": str(candidate["source_document_id"]),
-                "source_filename": candidate["source_filename"],
-                "conversation_title": candidate["conversation_title"],
-                "external_conversation_id": candidate["external_conversation_id"],
-                "source_message_start": (
-                    candidate["source_message_start"].isoformat()
-                    if candidate["source_message_start"]
-                    else None
-                ),
-                "source_message_end": (
-                    candidate["source_message_end"].isoformat()
-                    if candidate["source_message_end"]
-                    else None
-                ),
-                "source_excerpt": candidate["source_excerpt"],
+        memory = insert_memory(
+            conn,
+            {
+                "title": candidate["title"],
+                "content": candidate["content"],
+                "memory_type": candidate["memory_type"],
+                "importance": candidate["importance"],
+                "confidence": candidate["confidence"],
+                "tags": candidate["tags"],
+                "source_type": "chatgpt_import",
+                "source_ref": source_ref,
+                "metadata": {
+                    "candidate_memory_id": str(candidate["id"]),
+                    "source_document_id": str(candidate["source_document_id"]),
+                    "source_filename": candidate["source_filename"],
+                    "conversation_title": candidate["conversation_title"],
+                    "external_conversation_id": candidate["external_conversation_id"],
+                    "source_message_start": (
+                        candidate["source_message_start"].isoformat()
+                        if candidate["source_message_start"]
+                        else None
+                    ),
+                    "source_message_end": (
+                        candidate["source_message_end"].isoformat()
+                        if candidate["source_message_end"]
+                        else None
+                    ),
+                    "source_excerpt": candidate["source_excerpt"],
+                },
             },
-        },
-        actor,
-        str(candidate["owner_id"]) if candidate["owner_id"] else None,
-    )
+            actor,
+            str(candidate["owner_id"]) if candidate["owner_id"] else None,
+            candidate["embedding"],
+        )
 
-    with connect() as conn:
         conn.execute(
             """
             UPDATE candidate_memories
@@ -899,8 +905,8 @@ def accept_candidate(candidate_id: str, actor: str):
             """,
             (actor, memory["id"], candidate_id),
         )
-        conn.commit()
 
+    _queue_enrichment(str(memory["id"]), actor)
     return memory
 
 
@@ -924,6 +930,8 @@ def reject_candidate(candidate_id: str, actor: str):
 def accept_safe_candidates(actor: str, job_id: str | None = None):
     clauses = [
         "status='pending'",
+        """EXISTS (SELECT 1 FROM chat_import_jobs j JOIN documents d ON d.id=j.source_document_id
+                   WHERE j.id=candidate_memories.import_job_id AND d.deleted_at IS NULL)""",
         "confidence >= 0.85",
         "(comparison='new' OR comparison IS NULL)",
         "(nearest_similarity IS NULL OR nearest_similarity < 0.78)",

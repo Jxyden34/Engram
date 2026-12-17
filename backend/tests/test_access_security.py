@@ -237,8 +237,11 @@ def test_deleted_comparison_hints_are_not_returned_updated_or_copied_to_memories
         table='candidate_memories' if family=='chatgpt' else 'document_candidate_memories'
         with project_scope(records['project']),connect() as conn:
             conn.execute("UPDATE "+table+" SET source_excerpt='Original document evidence'||E'\nComparison hint: nearest-only-private-secret',nearest_memory_id=%s WHERE id=%s",(records['memory'],records[key]));conn.commit()
-        captured=[]
-        def create(payload,*args):captured.append(payload);return {'id':records['other']}
-        monkeypatch.setattr(module,'create_memory',create)
+        monkeypatch.setattr(module, "_queue_enrichment", lambda *args: None)
         assert http.post(path+'/'+records[key]+'/accept').status_code==200
-        assert captured[0]['metadata']['source_excerpt']=='Original document evidence'
+        with project_scope(records['project']),connect() as conn:
+            accepted = conn.execute(
+                "SELECT m.metadata FROM " + table + " c JOIN memories m ON m.id=c.accepted_memory_id WHERE c.id=%s",
+                (records[key],),
+            ).fetchone()
+            assert accepted["metadata"]["source_excerpt"] == "Original document evidence"

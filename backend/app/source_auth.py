@@ -100,6 +100,20 @@ def start(kind, data, principal, session_hash):
     return URLS[provider][0] + "?" + urlencode(params)
 
 
+class GrantRevoked(RuntimeError):
+    """The provider rejected the stored grant, as opposed to an individual request."""
+
+
+def check_refresh(response):
+    if response.status_code in (400, 401):
+        try:
+            body = response.json()
+        except ValueError:
+            return
+        if isinstance(body, dict) and body.get("error") == "invalid_grant":
+            raise GrantRevoked("Authorization expired or revoked")
+
+
 def _exchange(kind, params):
     provider, scope = PROVIDERS[kind]
     client, secret = _client(kind)
@@ -111,6 +125,8 @@ def _exchange(kind, params):
             response = httpx.post(url, auth=(client, secret), json=params, timeout=20)
         else:
             response = httpx.post(url, data={**params, "client_id": client, "client_secret": secret}, timeout=20)
+        if params["grant_type"] == "refresh_token":
+            check_refresh(response)
         response.raise_for_status()
         tokens = response.json()
         if not isinstance(tokens.get("access_token"), str) or not tokens["access_token"]:

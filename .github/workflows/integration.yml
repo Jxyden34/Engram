@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:0.8.7-pg18-trixie
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
         env:
           POSTGRES_DB: engram
           POSTGRES_USER: engram
@@ -23,7 +23,7 @@ jobs:
           --health-cmd "pg_isready -U engram -d engram"
           --health-interval 10s --health-timeout 5s --health-retries 15
       redis:
-        image: redis:8-alpine
+        image: mirror.gcr.io/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"

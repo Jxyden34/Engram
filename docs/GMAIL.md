@@ -66,12 +66,18 @@ and [testing-mode token expiry](https://support.google.com/cloud/answer/15549945
   update their connector item and queue document reprocessing. Search labels,
   sender, subject, date, thread ID and the Gmail web link are retained as
   provenance.
-- Scheduled polling keeps the saved search query. In v3.1.0,
+- Scheduled polling keeps the saved search query.
   **Import older mail** runs once for a reviewed range of completed UTC days.
-  It preserves the connector's selected labels and substitutes the date range
-  for its normal query. Each run honors the connector's message cap (at most
+  It preserves selected labels and custom search terms. Only the default
+  `newer_than:30d` window is replaced by the chosen dates. Each run honors the connector's message cap (at most
   500). Choose smaller date windows for ranges that exceed the cap.
   [Gmail list API](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list)
+- Authorizing the same Gmail address with the same owner, project, search,
+  labels and message cap updates the saved credential in place. The name,
+  schedule, pause state and imported history stay intact. If the provider
+  rejects the refresh grant, Engram pauses that connection. Reconnect with
+  the same settings, then select **Resume**. A temporary service failure
+  leaves the connection enabled for the next scheduled attempt.
 - Removing a message or label in Gmail does not delete its imported document or
   accepted memories. Remove those in Engram explicitly.
 - Gmail search terms are passed to Gmail's API as a query. Avoid queries that
