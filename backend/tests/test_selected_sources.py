@@ -1,8 +1,10 @@
 import json
 import io
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -192,18 +194,33 @@ def test_gmail_reconnect_preserves_history_and_pause(project, monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, json={"emailAddress":"Test@Example.invalid"}))
     pid = current_project_id()
 
-    def authorize(token, query="is:starred"):
+    def begin(query="is:starred"):
+        # Check the outbound state against an independent nonce before simulating its return.
+        state = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(48)
+        with patch.object(connectors, "secrets", wraps=secrets) as rng:
+            rng.token_urlsafe.side_effect = [state, verifier]
+            url = connectors.start_gmail_oauth({"query": query}, project.actor, project.user_id, "session")
+        params = parse_qs(urlsplit(url).query, keep_blank_values=True)
+        assert params["state"] == [state]
+        assert params["code_challenge_method"] == ["S256"]
+        assert verifier not in url
+        return state
+
+    def finish(state, token):
         with project_scope(pid):
-            url = connectors.start_gmail_oauth({"query":query}, project.actor, project.user_id, "session")
-            state = parse_qs(urlsplit(url).query)["state"][0]
             return connectors.finish_gmail_oauth(state, token, "session")[0]
 
+    states = [begin(), begin()]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first, second = pool.map(authorize, ["token1", "token2"])
+        first, second = pool.map(finish, states, ["token1", "token2"])
     assert first == second
+    with pytest.raises(HTTPException) as replay:
+        finish(states[0], "replay")
+    assert replay.value.status_code == 400
     run = _queued_run(first)
     connectors.update_connector(first, {"enabled": False, "name":"Personal", "schedule_minutes":720})
-    assert authorize("replacement") == first
+    assert finish(begin(), "replacement") == first
     with pytest.raises(HTTPException) as blocked:
         connectors.queue_sync(first)
     assert blocked.value.status_code == 409
@@ -214,7 +231,7 @@ def test_gmail_reconnect_preserves_history_and_pause(project, monkeypatch):
         assert row["name"] == "Personal" and row["schedule_minutes"] == 720 and not row["enabled"]
         assert connectors._decrypt_google_token(row["credential_ciphertext"], first) == "replacement"
         assert conn.execute("SELECT status FROM connector_sync_runs WHERE id=%s", (run,)).fetchone()["status"] == "failed"
-    assert authorize("different", "is:important") != first
+    assert finish(begin("is:important"), "different") != first
     with project_scope(str(uuid4())):
         assert not connectors.list_connectors()
 
