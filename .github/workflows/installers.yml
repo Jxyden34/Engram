@@ -61,7 +61,7 @@ jobs:
           if test -f /tmp/engram-installer-smoke/docker-compose.install.yml; then
             docker compose --project-directory /tmp/engram-installer-smoke -f /tmp/engram-installer-smoke/docker-compose.yml -f /tmp/engram-installer-smoke/docker-compose.install.yml down --volumes
           fi
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-payload-${{ matrix.architecture }}
           path: dist/payload/
@@ -101,7 +101,7 @@ jobs:
           MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
           MS_STORE_VERSION: ${{ vars.MS_STORE_VERSION }}
         run: python scripts/package-installer.py
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-package-${{ matrix.label }}
           path: |
@@ -167,7 +167,7 @@ jobs:
           Check the source ref and digest against the release or PR you intended to use.
           Provenance authenticates build origin and contents; platform code signing and notarization are separate.
           EOF
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-package-provenance
           path: dist/provenance/
