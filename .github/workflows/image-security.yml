@@ -72,7 +72,7 @@ jobs:
           category: trivy-web
 
       - name: Install pinned Syft SBOM generator
-        uses: anchore/sbom-action/download-syft@da167eac915b4e86f08b264dbdbc867b61be6f0c # v0.20.5
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       - name: Generate SPDX SBOMs
         run: |
@@ -96,7 +96,7 @@ jobs:
 
       - name: Upload SBOMs and image metadata
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: engram-image-security-${{ github.sha }}
           if-no-files-found: error
