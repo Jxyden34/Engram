@@ -9,7 +9,7 @@ else:
 
     @router.get('/branding')
     def branding():
-        return {'name':'Engram','tagline':'private cognition layer','accent':'#b6ff4a','logo':''}
+        return {'name':'Engram','tagline':'private cognition layer','accent':'#ff9eb5','logo':''}
 
     @router.get('/setup/status')
     def setup_status():

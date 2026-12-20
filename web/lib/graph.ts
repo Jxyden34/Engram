@@ -10,8 +10,8 @@ export type Graph = { nodes: Entity[]; edges: Relation[]; has_more?: boolean };
 export type Point = { x: number; y: number };
 
 export const typeColours: Record<string, string> = {
-  person: '#ffbd7a', server: '#70e0ff', device: '#7fa8ff', project: '#b6ff4a',
-  company: '#d5a2ff', software: '#a4b8ff', place: '#79dbc0',
+  person: '#ffbd7a', server: '#ffceb7', device: '#dfabff', project: '#ff9eb5',
+  company: '#d5a2ff', software: '#adaeff', place: '#79dbc0',
   organisation: '#f1a7d2', concept: '#f0d77c', other: '#a1aab8',
 };
 export const entityColour = (type: string) => typeColours[type] || typeColours.other;

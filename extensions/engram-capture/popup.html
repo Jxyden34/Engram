@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <title>Engram Capture</title>
   <style>
-    body { width: 330px; margin: 0; padding: 16px; font: 13px system-ui; background: #0d0f12; color: #eef2f6; }
-    h1 { font-size: 16px; margin: 0 0 4px; }
-    p { color: #8e98a5; line-height: 1.45; }
-    input, textarea, button { box-sizing: border-box; width: 100%; border-radius: 9px; border: 1px solid #303640; background: #15181d; color: #eef2f6; padding: 9px; margin-top: 8px; }
+    body { width: 330px; margin: 0; padding: 16px; font: 13px system-ui; background: #170f17; color: #eef2f6; }
+    h1 { display:flex; gap:9px; align-items:center; font-size: 16px; margin: 0 0 4px; }
+    p { color: #c9b5c3; line-height: 1.45; }
+    input, textarea, button { box-sizing: border-box; width: 100%; border-radius: 9px; border: 1px solid #51404f; background: #2a202a; color: #eef2f6; padding: 9px; margin-top: 8px; }
     textarea { min-height: 90px; resize: vertical; }
     button { cursor: pointer; font-weight: 650; }
-    button.primary { background: #b6ff4a; color: #10140b; border-color: #b6ff4a; }
+    button.primary { background: #ff9eb5; color: #20121b; border-color: #ff9eb5; }
     .row { display: flex; gap: 8px; }
-    .status { min-height: 18px; margin-top: 9px; color: #b6ff4a; font-size: 11px; }
-    .muted { color: #707985; font-size: 11px; }
+    .status { min-height: 18px; margin-top: 9px; color: #ff9eb5; font-size: 11px; }
+    .muted { color: #baa5b4; font-size: 11px; }
   </style>
 </head>
 <body>
-  <h1>Engram Capture</h1>
+  <h1><img src="icon.png" width="28" height="28" style="border-radius:7px" alt="">Engram Capture</h1>
   <p>Send useful pages and snippets straight into your self-hosted memory pipeline.</p>
 
   <input id="url" placeholder="https://memory.example.com">

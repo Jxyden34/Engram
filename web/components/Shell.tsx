@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import LicencePage from "@/app/licence/page";
+import Icon from "./Icon";
+import { useDisplay } from "./DisplayPreferences";
 import { useBranding } from "./Branding";
 
 import { navigationGroups, navigationGroup, isNavigationPage } from "@/lib/navigation";
@@ -15,9 +17,10 @@ const commercialPaths = ["/licence", "/team", "/branding", "/handover", "/setup"
 export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const brand = useBranding();
+  const display = useDisplay();
   const router = useRouter();
   const activeGroup = navigationGroup(pathname) || navigationGroups[0];
-  const subtabs = useRef<HTMLElement>(null);
+  const [expanded, expand] = useState<string>(activeGroup.title);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [selectedProject, setSelectedProject] = useState("");
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -28,8 +31,10 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!edition || edition.locked || publicPaths.includes(pathname)) return;
-    const refresh = () => api<any[]>("/api/v1/reminders?due_only=true")
-      .then(rows => setDue(rows.length)).catch(() => {});
+    const refresh = () =>
+      api<any[]>("/api/v1/reminders?due_only=true")
+        .then((rows) => setDue(rows.length))
+        .catch(() => {});
     void refresh();
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener("engram-reminders", refresh);
@@ -42,32 +47,39 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, [edition, pathname]);
 
   useEffect(() => {
-    api("/api/v1/edition").then(setEdition).catch(e => setEditionError(e.message));
+    api("/api/v1/edition")
+      .then(setEdition)
+      .catch((e) => setEditionError(e.message));
   }, []);
 
   useEffect(() => {
-    const bar = subtabs.current;
-    const selected = bar?.querySelector<HTMLElement>('[aria-current]');
-    if (!bar || !selected) return;
-    if (selected.offsetLeft < bar.scrollLeft) bar.scrollLeft = selected.offsetLeft;
-    else if (selected.offsetLeft + selected.offsetWidth > bar.scrollLeft + bar.clientWidth)
-      bar.scrollLeft = selected.offsetLeft + selected.offsetWidth - bar.clientWidth;
-  }, [pathname]);
+    expand(activeGroup.title);
+  }, [activeGroup, pathname]);
 
   useEffect(() => {
     setNavigationOpen(false);
-    api<{version:string}>("/health").then(v => setVersion(v.version)).catch(() => setVersion(""));
+    api<{ version: string }>("/health")
+      .then((v) => setVersion(v.version))
+      .catch(() => setVersion(""));
     setSelectedProject(window.localStorage.getItem("engram_project_id") || "00000000-0000-0000-0000-000000000001");
     document.cookie = `engram_project=${window.localStorage.getItem("engram_project_id") || "00000000-0000-0000-0000-000000000001"}; path=/; SameSite=Lax`;
     if (edition && !edition.locked && !publicPaths.includes(pathname)) {
-      api<{ id: string; name: string }[]>("/api/v1/projects").then(setProjects).catch(() => {});
+      api<{ id: string; name: string }[]>("/api/v1/projects")
+        .then(setProjects)
+        .catch(() => {});
     }
   }, [pathname, edition]);
 
   if (publicPaths.includes(pathname)) {
     return <>{children}</>;
   }
-  if (!edition) return <main className="licencePage"><p role="status">{editionError || "Checking your workspace…"}</p>{editionError && <button onClick={() => window.location.reload()}>Try again</button>}</main>;
+  if (!edition)
+    return (
+      <main className="licencePage">
+        <p role="status">{editionError || "Checking your workspace…"}</p>
+        {editionError && <button onClick={() => window.location.reload()}>Try again</button>}
+      </main>
+    );
   if (edition.locked) return <LicencePage />;
 
   async function logout() {
@@ -79,63 +91,122 @@ export default function Shell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="shell">
-      <a className="skipLink" href="#main-content">Skip to content</a>
+    <div className="shell" data-compact={display.compact}>
+      <a className="skipLink" href="#main-content">
+        Skip to content
+      </a>
       <aside className={`sidebar ${navigationOpen ? "navigationOpen" : ""}`}>
         <div className="brand">
-          {brand.logo ? <img src={brand.logo} alt="" width={39} height={39}/> : <div className="brandMark" aria-hidden="true" />}
+          {brand.logo ? (
+            <img src={brand.logo} alt="" width={39} height={39} />
+          ) : (
+            <div className="brandMark" aria-hidden="true" />
+          )}
           <div>
             <strong>{brand.name}</strong>
             <span>{brand.tagline}</span>
           </div>
         </div>
-        <button type="button" className="ghostButton navigationToggle" aria-expanded={navigationOpen} aria-controls="sidebar-navigation" onClick={() => setNavigationOpen(!navigationOpen)}>{navigationOpen ? "Close navigation" : "Navigation"}</button>
+        <button
+          type="button"
+          className="ghostButton navigationToggle"
+          aria-expanded={navigationOpen}
+          aria-controls="sidebar-navigation"
+          onClick={() => setNavigationOpen(!navigationOpen)}
+        >
+          <Icon name={navigationOpen ? "close" : "menu"} />
+          {navigationOpen ? "Close" : "Menu"}
+        </button>
 
         <label className="projectPicker">
           <span>Project</span>
-          <select className="select" value={selectedProject} onChange={(event) => {
-            window.localStorage.setItem("engram_project_id", event.target.value);
-            document.cookie = `engram_project=${event.target.value}; path=/; SameSite=Lax`;
-            window.location.reload();
-          }}>
-            {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+          <select
+            className="select"
+            value={selectedProject}
+            onChange={(event) => {
+              window.localStorage.setItem("engram_project_id", event.target.value);
+              document.cookie = `engram_project=${event.target.value}; path=/; SameSite=Lax`;
+              window.location.reload();
+            }}
+          >
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
           </select>
         </label>
 
         <nav id="sidebar-navigation" className="sidebarNavigation" aria-label="Main navigation">
-          {navigationGroups.map(group => (
-            <Link key={group.title} href={group.links[0][0]}
-              aria-current={group === activeGroup ? "location" : undefined}
-              className={`navLink primaryNavLink ${group === activeGroup ? "active" : ""}`}
-              onClick={() => setNavigationOpen(false)}>
-              <span className="navIcon" aria-hidden="true">{group.icon}</span>
-              {group.title}
-            </Link>
-          ))}
+          {navigationGroups.map((group, index) => {
+            const open = expanded === group.title;
+            const links = group.links.filter(
+              ([href]) =>
+                href !== "/settings" && (edition.edition === "commercial" || !commercialPaths.includes(href)),
+            );
+            return (
+              <div key={group.title} className="navGroup">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={"nav-group-" + index}
+                  className={group === activeGroup ? "navLink active" : "navLink"}
+                  onClick={() => expand(open ? "" : group.title)}
+                >
+                  <Icon name={group.title} />
+                  {group.title}
+                  <Icon name={open ? "down" : "next"} size={14} />
+                </button>
+                <div className="navChildren" id={"nav-group-" + index} hidden={!open}>
+                  {links.map(([href, label]) => (
+                    <Link
+                      key={href}
+                      href={href}
+                      aria-current={isNavigationPage(pathname, href) ? "page" : undefined}
+                      onClick={() => setNavigationOpen(false)}
+                    >
+                      {label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
 
         <div className="sidebarFoot">
-          {edition.expires_at && new Date(edition.expires_at).getTime() - Date.now() < 30*86400000 &&
-            <Link href="/licence" className="badge">Licence expires {new Date(edition.expires_at).toLocaleDateString()} · renew</Link>}
-          <Link className="serverVersion" href="/system">Engram <span>{version ? `v${version}` : "Server information"}</span></Link>
-          <button className="ghostButton" onClick={logout}>Sign out</button>
+          {edition.expires_at && new Date(edition.expires_at).getTime() - Date.now() < 30 * 86400000 && (
+            <Link href="/licence" className="badge">
+              Licence expires {new Date(edition.expires_at).toLocaleDateString()} · renew
+            </Link>
+          )}
+          <Link
+            href="/settings"
+            className="settingsShortcut"
+            aria-current={pathname === "/settings" ? "page" : undefined}
+            onClick={() => setNavigationOpen(false)}
+          >
+            <Icon name="settings" />
+            Settings
+          </Link>
+          <Link className="serverVersion" href="/system">
+            Engram <span>{version ? `v${version}` : "Server information"}</span>
+          </Link>
+          <button className="ghostButton" onClick={logout}>
+            <Icon name="logout" size={16} />
+            Sign out
+          </button>
         </div>
       </aside>
 
       <main className="main" id="main-content" tabIndex={-1}>
-        {due > 0 && <p className="successBox" role="status"><Link href="/reminders">{due} memory reminder{due === 1 ? " is" : "s are"} due →</Link></p>}
-        <div className="sectionNavigation">
-          <div className="sectionLabel">{activeGroup.title}</div>
-          <nav className="sectionTabs" ref={subtabs} aria-label={`${activeGroup.title} pages`}>
-            {activeGroup.links.filter(([href]) => edition.edition === "commercial" || !commercialPaths.includes(href)).map(([href,label]) => (
-              <Link key={href} href={href}
-                aria-current={isNavigationPage(pathname,href) ? (pathname === href ? "page" : "location") : undefined}
-                className={`sectionTab ${isNavigationPage(pathname,href) ? "active" : ""}`}>
-                {label}
-              </Link>
-            ))}
-          </nav>
-        </div>
+        {due > 0 && (
+          <p className="successBox" role="status">
+            <Link href="/reminders">
+              {due} memory reminder{due === 1 ? " is" : "s are"} due →
+            </Link>
+          </p>
+        )}
         {children}
       </main>
     </div>

@@ -339,7 +339,7 @@ export default function ConnectorsPage() {
           </div>
 
           <p className="meta">
-            Generate a Browser Capture key under Personal API Gateway, then load the extension
+            Generate a Browser Capture key in <a href="/settings#keys">Settings → API keys</a>, then load the extension
             from <code>extensions/engram-capture</code>.
           </p>
 

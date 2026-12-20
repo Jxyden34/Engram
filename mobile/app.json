@@ -15,7 +15,7 @@
       "package": "com.jxyden34.engram.beta",
       "versionCode": 17,
       "adaptiveIcon": {
-        "backgroundColor": "#111317",
+        "backgroundColor": "#150a13",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
