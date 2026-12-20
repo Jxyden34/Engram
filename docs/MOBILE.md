@@ -1,5 +1,9 @@
 # Engram mobile preview (iOS and Android)
 
+## v3.5.0 appearance
+
+The app and release metadata are 3.5.0. The new icon and splash artwork require a native build (Android version code 18, iOS build 15). The existing Expo runtime identifier stays at 3.7.2-native1 for compatibility with the current native modules. Changing the product version does not publish a build or an OTA update.
+
 ## v3.4.0 native Timeline offline cache
 
 The Timeline screen now saves a bounded device-local snapshot of up to 20 recent events, scoped to the connected server, signed-in account and selected project. Cached events are labelled as offline and may be stale. Reconnect and press **Refresh** for new events. Event filters work on a cached snapshot; opening a source memory is unavailable while offline because the full source must be authorised and fetched from its project. **Settings → Clear project offline memories and timeline** removes the current project's local snapshots; it does not delete server data. Long event descriptions are explicitly marked as excerpts in SecureStore. Do not confuse this small cache with a full offline server replica.

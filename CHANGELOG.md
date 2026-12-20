@@ -49,6 +49,15 @@
 - Add bounded Reflect answers with quick/standard/deep evidence budgets and checked, multi-source quotations.
 - Add explicitly saved project briefs with source fingerprints, project isolation, freshness checks and manual rebuild/review. Source memories remain unchanged.
 - Add migration 013 for saved briefs; see [rollout and limitations](docs/REFLECTION-BRIEFS.md).
+
+## 3.5.0 — release candidate
+
+- Explore connected memories on Overview, then open an entity in the full knowledge graph. Four expandable navigation groups keep all existing pages accessible.
+- Adjust density, graph visibility and labels in **Settings → Display**. Hide recent memory titles when sharing your screen. Preferences stay in this browser.
+- Apply a new brain mark and rose and plum colours across web, mobile, browser capture, installer graphics and documentation. Existing custom branding is preserved.
+- Align app and service versions at 3.5.0. Native launcher icons require a new build.
+- Upgrading from v3.4.1 also brings in schema changes merged from the preview branch. Review the [migration sequence](docs/UPGRADING.md#v350-upgrade-from-v341) before restarting services.
+
 ## 3.4.1 — 2026-11-30
 
 - Recognise text in **scanned PDF documents** with local Poppler page rendering and offline Tesseract OCR when a PDF contains no selectable text. PDFs with existing selectable text retain their original direct extraction behaviour.
