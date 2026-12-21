@@ -249,14 +249,29 @@ Content:\n{memory['content']}""")
         raise
 
 
-def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None):
-    limit = min(max(limit, 5), 120)
+def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None, *,
+          owner_id: str | None = None, only_mine: bool = False):
+    limit = min(max(limit, 5), 240)
     offset = max(0, offset)
     with connect() as conn:
+        profile = None
+        if owner_id:
+            profile = conn.execute("""
+                SELECT u.username, coalesce(nullif(trim(u.display_name), ''),u.username) AS display_name,
+                       (SELECT count(*) FROM memories WHERE owner_id=u.id AND deleted_at IS NULL
+                          AND archived_at IS NULL) AS memories,
+                       (SELECT count(*) FROM documents WHERE owner_id=u.id AND deleted_at IS NULL) AS documents,
+                       (SELECT count(*) FROM events WHERE owner_id=u.id) AS events,
+                       (SELECT count(DISTINCT l.entity_id) FROM memory_entity_links l
+                          JOIN memories m ON m.id=l.memory_id WHERE m.owner_id=u.id
+                          AND m.deleted_at IS NULL AND m.archived_at IS NULL) AS entities
+                FROM users u WHERE u.id=%s AND u.is_active
+            """, (owner_id,)).fetchone()
         # Aggregate each side separately. Joining raw edges and mentions multiplies hub rows.
         nodes = conn.execute("""
             WITH mentions AS (
-                SELECT l.entity_id, count(DISTINCT l.memory_id) AS n
+                SELECT l.entity_id, count(DISTINCT l.memory_id) AS n,
+                       count(DISTINCT l.memory_id) FILTER (WHERE m.owner_id=%s::uuid) AS owned
                 FROM memory_entity_links l JOIN memories m ON m.id=l.memory_id
                 WHERE m.deleted_at IS NULL AND m.archived_at IS NULL GROUP BY l.entity_id
             ), endpoints AS (
@@ -266,13 +281,15 @@ def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None):
                 SELECT entity_id, count(*) AS n FROM endpoints GROUP BY entity_id
             )
             SELECT e.id,e.name,e.entity_type,e.description,e.aliases,
-                   coalesce(m.n,0) AS memory_count,coalesce(d.n,0) AS relation_count
+                   coalesce(m.n,0) AS memory_count,coalesce(d.n,0) AS relation_count,
+                   coalesce(m.owned,0) AS my_memory_count
             FROM entities e LEFT JOIN mentions m ON m.entity_id=e.id
             LEFT JOIN degrees d ON d.entity_id=e.id
             WHERE (%s::text IS NULL OR e.entity_type=%s)
+              AND (NOT %s OR m.owned > 0)
             ORDER BY coalesce(m.n,0)+coalesce(d.n,0) DESC,e.updated_at DESC,e.id
             LIMIT %s OFFSET %s
-        """, (entity_type or None, entity_type or None, limit + 1, offset)).fetchall()
+        """, (owner_id, entity_type or None, entity_type or None, only_mine, limit + 1, offset)).fetchall()
         ids = [row["id"] for row in nodes[:limit]]
         edges = conn.execute("""
             SELECT r.id,r.from_entity_id,r.to_entity_id,r.relation_type,
@@ -280,9 +297,15 @@ def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None):
             FROM entity_relations r JOIN entities a ON a.id=r.from_entity_id
             JOIN entities b ON b.id=r.to_entity_id
             WHERE r.from_entity_id=ANY(%s::uuid[]) AND r.to_entity_id=ANY(%s::uuid[])
-            ORDER BY r.confidence DESC, r.id LIMIT 300
-        """, (ids, ids)).fetchall()
-    return {"nodes": nodes[:limit], "edges": edges, "has_more": len(nodes) > limit}
+            ORDER BY r.confidence DESC, r.id LIMIT %s
+        """, (ids, ids, max(300, limit * 3))).fetchall()
+    result = {"nodes": nodes[:limit], "edges": edges, "has_more": len(nodes) > limit}
+    if profile:
+        result["profile"] = profile
+    else:
+        for node in result["nodes"]:
+            node.pop("my_memory_count", None)
+    return result
 
 
 def search_knowledge(query: str, limit: int, *, result_type: str | None = None,

@@ -1303,9 +1303,14 @@ def document_memory_accept_safe(request: Request):
 
 
 @app.get("/api/v1/knowledge/graph")
-def knowledge_graph(request: Request, limit: int = 60, offset: int = 0, entity_type: str | None = None):
-    require(request, "memory:read")
-    return knowledge.graph(limit, offset, entity_type)
+def knowledge_graph(request: Request, limit: int = 60, offset: int = 0,
+                    entity_type: str | None = None, include_profile: bool = False, only_mine: bool = False):
+    principal = require(request, "memory:read")
+    # Personal graph totals belong to the signed-in account, never a caller-supplied user ID.
+    owner = principal.user_id if (include_profile or only_mine) and principal.auth_type in {"session", "mobile"} else None
+    if only_mine and not owner:
+        raise HTTPException(status_code=403, detail="Sign in to view your own connections")
+    return knowledge.graph(limit, offset, entity_type, owner_id=owner, only_mine=only_mine)
 
 
 @app.get("/api/v1/knowledge/entities")
