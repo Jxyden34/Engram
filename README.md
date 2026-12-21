@@ -11,7 +11,7 @@ Ollama processing, source-aware search and controlled access for your AI clients
 **[Connect an MCP client](https://jxyden34.github.io/Engram/mcp.html)** ·
 **[Report feedback](https://github.com/Jxyden34/Engram/issues/new/choose)**
 
-[![Engram v3.5.0 overview with a knowledge graph and sample project activity](docs/overview.png)](https://jxyden34.github.io/Engram/)
+[![Engram v3.5.2 personal knowledge graph showing sample connections](docs/graph.png)](https://jxyden34.github.io/Engram/)
 
 **[Download the latest release](https://github.com/Jxyden34/Engram/releases/latest)** · [Preview display settings](docs/display.png) · [Upgrade from v3.4.1](docs/UPGRADING.md#v350-upgrade-from-v341)
 
@@ -80,7 +80,7 @@ The [selected sources preview](docs/SELECTED-SOURCES.md) covers read-only Micros
 
 Engram 2.8 adds source-cited reflection, reviewed project briefs, memory lifecycle controls, pinning and audited undo. Its shared iOS and Android companion supports project-scoped memories, search, human review and a secure offline library. Native mobile builds remain on their documented preview channel; see [mobile setup](docs/MOBILE.md).
 
-The v3.5.0 source includes a new brain icon, an interactive graph on Overview and display preferences in Settings. See the [latest published release](https://github.com/Jxyden34/Engram/releases/latest) and [upgrade notes](docs/UPGRADING.md) before installing.
+In v3.5.2, open **Knowledge graph** to rotate a 3D map of your project. Select your name at the centre to see your totals and filter the map to connections from memories you own. See the [latest published release](https://github.com/Jxyden34/Engram/releases/latest) and [upgrade notes](docs/UPGRADING.md) before installing.
 
 The v3.7.2 roadmap tracks [Dream Lab](docs/DREAM-LAB.md), [commercial workspaces](docs/COMMERCIAL-LICENSING.md) and [read-only sources](docs/SELECTED-SOURCES.md).
 **Recommended deployment:** Linux + Docker Compose + host-managed Cloudflare Tunnel
