@@ -136,7 +136,7 @@ jobs:
           # promotion against the automatic image-build handoff.
           # The production bridge then waits for BOTH exact-SHA images.
           build_ready=false
-          for attempt in $(seq 1 80); do
+          for attempt in $(seq 1 120); do
             runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/forge-bridge.yml/runs?event=workflow_run&head_sha=$RELEASE_SHA&per_page=30")"
             build_run_id="$(jq -r --arg sha "$RELEASE_SHA" '
               [.workflow_runs[] | select(.event == "workflow_run" and .head_sha == $sha)]
@@ -160,8 +160,8 @@ jobs:
                   ;;
               esac
             fi
-            echo "Waiting for exact-SHA FORGE build handoff ($attempt/80)"
-            if [ "$attempt" -lt 80 ]; then sleep 15; fi
+            echo "Waiting for exact-SHA FORGE build handoff ($attempt/120)"
+            if [ "$attempt" -lt 120 ]; then sleep 15; fi
           done
           [ "$build_ready" = true ] || {
             echo "FORGE build handoff timed out. Production was NOT dispatched." >&2
