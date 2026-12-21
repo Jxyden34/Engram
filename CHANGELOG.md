@@ -50,6 +50,13 @@
 - Add explicitly saved project briefs with source fingerprints, project isolation, freshness checks and manual rebuild/review. Source memories remain unchanged.
 - Add migration 013 for saved briefs; see [rollout and limitations](docs/REFLECTION-BRIEFS.md).
 
+## 3.5.3 — 2026-12-21
+
+- Explore every active memory in the selected project on one web map, including memories without entity links. Use **Map options → Include archived** to see archived memories too.
+- Search memory titles, entity names and aliases. Select a point or browse the directory to open a memory, then follow its linked entities.
+- Navigate the map with touch, mouse or keyboard. The new canvas layout keeps your profile at the centre and preserves connections across loading batches.
+- No database migration is needed when upgrading from v3.5.2.
+
 ## 3.5.2 — 2026-12-21
 
 - Explore up to 240 entities on the web knowledge graph. Rotate the map, zoom, pan or open a full view. Select a point to see its relationships, source memories and timeline evidence.

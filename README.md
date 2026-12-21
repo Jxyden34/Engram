@@ -11,7 +11,7 @@ Ollama processing, source-aware search and controlled access for your AI clients
 **[Connect an MCP client](https://jxyden34.github.io/Engram/mcp.html)** ·
 **[Report feedback](https://github.com/Jxyden34/Engram/issues/new/choose)**
 
-[![Engram v3.5.2 personal knowledge graph showing sample connections](docs/graph.png)](https://jxyden34.github.io/Engram/)
+[![Engram v3.5.3 personal knowledge graph showing sample connections](docs/memory-map-desktop.png)](https://jxyden34.github.io/Engram/)
 
 **[Download the latest release](https://github.com/Jxyden34/Engram/releases/latest)** · [Preview display settings](docs/display.png) · [Upgrade from v3.4.1](docs/UPGRADING.md#v350-upgrade-from-v341)
 
@@ -80,11 +80,11 @@ The [selected sources preview](docs/SELECTED-SOURCES.md) covers read-only Micros
 
 Engram 2.8 adds source-cited reflection, reviewed project briefs, memory lifecycle controls, pinning and audited undo. Its shared iOS and Android companion supports project-scoped memories, search, human review and a secure offline library. Native mobile builds remain on their documented preview channel; see [mobile setup](docs/MOBILE.md).
 
-**New on main** — [Desktop preview](docs/memory-map-desktop.png) · [Phone preview](docs/memory-map-phone.png)
+**New in v3.5.3** — [Desktop preview](docs/memory-map-desktop.png) · [Phone preview](docs/memory-map-phone.png)
 
 The web **Knowledge graph** places every active memory from the selected project on one map, including memories without entity links. Circles represent memories and diamonds represent entities. Search by title, entity name or alias. Select a point or use the directory to open a memory. **Map options → Include archived** adds archived memories. Deleted memories stay off the map. The overview remains a compact sample.
 
-In v3.5.2, open **Knowledge graph** to rotate a 3D map of your project. Select your name at the centre to see your totals and filter the map to connections from memories you own. See the [latest published release](https://github.com/Jxyden34/Engram/releases/latest) and [upgrade notes](docs/UPGRADING.md) before installing.
+Rotate the map or select your name at the centre to see your totals and filter the map to connections from memories you own. See the [latest published release](https://github.com/Jxyden34/Engram/releases/latest) and [upgrade notes](docs/UPGRADING.md) before installing.
 
 The v3.7.2 roadmap tracks [Dream Lab](docs/DREAM-LAB.md), [commercial workspaces](docs/COMMERCIAL-LICENSING.md) and [read-only sources](docs/SELECTED-SOURCES.md).
 **Recommended deployment:** Linux + Docker Compose + host-managed Cloudflare Tunnel
