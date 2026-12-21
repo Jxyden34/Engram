@@ -44,7 +44,7 @@ jobs:
           # Forgejo pull mirroring may lag behind GitHub CI. Do not dispatch
           # while the mirror still has the older Docker workflow definition.
           MIRROR_READY=false
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 100); do
             # Report HTTP errors without parsing an HTML/403 error page as JSON.
             http_code=$(curl --silent --show-error \
               --output /tmp/forge-branch-response \
@@ -74,7 +74,15 @@ jobs:
               break
             fi
 
-            echo "Waiting for GitHub commit $BUILD_SHA to reach Forgejo (attempt $attempt/60)"
+            # Ask the pull mirror to refresh once. Some deployments only allow scheduled sync.
+            if [ "$attempt" = 1 ]; then
+              sync_code=$(curl --silent --show-error --max-time 15 --output /dev/null \
+                --write-out '%{http_code}' --request POST \
+                -H "Authorization: token $FORGEJO_TOKEN" \
+                "$FORGEJO_BASE/api/v1/repos/jxyden34/Engram-Local-Builder/mirror-sync") || sync_code=000
+              echo "Mirror refresh returned HTTP $sync_code. Waiting for the verified commit."
+            fi
+            echo "Waiting for GitHub commit $BUILD_SHA to reach Forgejo (attempt $attempt/100)"
             sleep 15
           done
           [ "$MIRROR_READY" = true ] || {

@@ -26,6 +26,9 @@ for job_name, job in jobs.items():
         )
         if proc.returncode:
             raise AssertionError(f"{job_name}: {step['name']}: {proc.stderr}")
+publish = next(s["run"] for s in jobs["build-images"]["steps"] if s["name"] == "Publish images to Forgejo Registry")
+assert publish.index("registry login") < publish.index("registry set") < publish.index("image import")
+assert "--blob-max 16777216 --blob-chunk 16777216" in publish
 print("Forgejo workflow YAML and shell syntax verified.")
 
 # Verify the production promotion boundary as well as the private builder.
