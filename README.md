@@ -76,7 +76,9 @@ The [selected sources preview](docs/SELECTED-SOURCES.md) covers read-only Micros
 
 Engram 2.8 adds source-cited reflection, reviewed project briefs, memory lifecycle controls, pinning and audited undo. Its shared iOS and Android companion supports project-scoped memories, search, human review and a secure offline library. Native mobile builds remain on their documented preview channel; see [mobile setup](docs/MOBILE.md).
 
-Current stable release is v3.4.1. The v3.7.2 development branch integrates [Dream Lab](docs/DREAM-LAB.md), [commercial workspaces](docs/COMMERCIAL-LICENSING.md) and [read-only sources](docs/SELECTED-SOURCES.md).
+The v3.5.0 source includes a new brain icon, an interactive graph on Overview and display preferences in Settings. See the [latest published release](https://github.com/Jxyden34/Engram/releases/latest) and [upgrade notes](docs/UPGRADING.md) before installing.
+
+The v3.7.2 roadmap tracks [Dream Lab](docs/DREAM-LAB.md), [commercial workspaces](docs/COMMERCIAL-LICENSING.md) and [read-only sources](docs/SELECTED-SOURCES.md).
 **Recommended deployment:** Linux + Docker Compose + host-managed Cloudflare Tunnel
 
 **v3.0 distribution:** [Native Windows, Linux and macOS setup packages](docs/V3-INSTALLERS.md),

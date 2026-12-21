@@ -1,20 +1,20 @@
 export const navigationGroups = [
-  {title:"Library",icon:"◈",links:[
+  {title:"Library",links:[
     ["/","Overview"],["/memories","Memories"],["/documents","Documents"],
     ["/knowledge","Knowledge graph"],["/timeline","Timeline"],
   ]},
-  {title:"Workspace",icon:"✧",links:[
+  {title:"Workspace",links:[
     ["/intelligence","Intelligence"],["/projects","Projects"],["/agent","Memory Agent"],["/dreams","Dream Lab"],
   ]},
-  {title:"Capture & review",icon:"✦",links:[
+  {title:"Capture & review",links:[
     ["/imports","Memory Inbox"],["/connectors","Connectors"],["/approvals","Approvals"],["/notifications","Notifications"],
   ]},
-  {title:"System",icon:"⌘",links:[
+  {title:"System",links:[
     ["/system","Health & about"],["/observability","Observability"],
-    ["/disaster-recovery","Disaster Recovery"],["/audit","Audit trail"],["/settings","Personal API Gateway"],
+    ["/disaster-recovery","Disaster Recovery"],["/audit","Audit trail"],["/settings","Settings"],
     ["/licence","Licence"],["/team","Team workspace"],["/branding","Company branding"],["/handover","Project handover"],["/setup","Setup wizard"],["/reminders","Reminders"],
   ]},
-];
+] as const;
 
 export function isNavigationPage(pathname:string,href:string) {
   return pathname===href || (href!=="/" && pathname.startsWith(href+"/"));

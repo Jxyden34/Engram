@@ -290,7 +290,11 @@ Upload a 1-page scanned PDF and verify it reaches **ready**, with searchable OCR
 
 The original file stays available under document permissions; candidate memory creation remains a separate human approval. A PDF containing some selectable text uses the existing text extraction and does not OCR its remaining image-only pages in this increment. Larger mixed-media PDFs require follow-up work tracked in [#197](https://github.com/Jxyden34/Engram/issues/197).
 
-## v3.7.2 candidate
+## v3.5.0 upgrade from v3.4.1
+
+This source includes the preview database changes documented below. Follow the full project membership and limits sequence, including the named 014–019 migrations, before starting the updated services. Check applied filenames against your existing installation. The visual refresh itself requires no extra database changes.
+
+### Scheduled observations
 
 Apply `db/migrations/022_agent_observations.sql` after migration 021, before
 restarting the API, scheduler and workers. The existing project schedule controls
@@ -301,7 +305,7 @@ requires an explicit action and uses the configured model. To roll back, pause
 schedules and restore the previous application images. The additional column,
 index and notification types can remain in place.
 
-### Project membership on the v3.7.2 branch
+### Project membership and preview migrations
 
 Stop API and workers and verify a restorable database backup. First apply the
 six named preview migrations from the v3.7 branch in this order.

@@ -7,6 +7,7 @@ import { useBranding } from "@/components/Branding";
 
 export default function LoginPage() {
   const router = useRouter();
+  const brand = useBranding();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -35,17 +36,17 @@ export default function LoginPage() {
   return (
     <div className="loginPage">
       <form className="loginCard" onSubmit={submit}>
-        <div className="loginLogo" aria-hidden="true" />
-        <h1>Enter Engram</h1>
-        <p>Your private cognition layer. Human-readable, AI-accessible, and under your control.</p>
-        {error && <div className="errorBox">{error}</div>}
+        {brand.logo ? <img src={brand.logo} width={56} height={56} alt="" /> : <div className="loginLogo" aria-hidden="true" />}
+        <h1>Sign in to {brand.name}</h1>
+        <p>Access your private workspace.</p>
+        {error && <div className="errorBox" role="alert">{error}</div>}
         <div className="field">
-          <label>Username</label>
-          <input className="input" name="username" autoComplete="username" required />
+          <label htmlFor="user">Username</label>
+          <input className="input" id="user" name="username" autoComplete="username" required />
         </div>
         <div className="field" style={{ marginTop: 13 }}>
-          <label>Password</label>
-          <input className="input" type="password" name="password" autoComplete="current-password" required />
+          <label htmlFor="password">Password</label>
+          <input className="input" type="password" id="password" name="password" autoComplete="current-password" required />
         </div>
         <button className="button primary" style={{ width: "100%", marginTop: 18 }} disabled={busy}>
           {busy ? "Authenticating…" : "Sign in"}

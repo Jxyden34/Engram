@@ -1,7 +1,7 @@
 "use client";
 import {createContext,useContext,useEffect,useState,ReactNode} from 'react';
 import {api} from '@/lib/api';
-const defaults={name:'Engram',tagline:'private cognition layer',accent:'#b6ff4a',logo:''};
+const defaults={name:'Engram',tagline:'private cognition layer',accent:'#ff9eb5',logo:''};
 const Context=createContext(defaults);
 export const useBranding=()=>useContext(Context);
 export function BrandingProvider({children}:{children:ReactNode}){

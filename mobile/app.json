@@ -2,27 +2,27 @@
   "expo": {
     "name": "Engram Beta",
     "slug": "engram-mobile",
-    "version": "3.4.1",
+    "version": "3.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jxyden34.engram.beta",
-      "buildNumber": "14"
+      "buildNumber": "15"
     },
     "android": {
       "package": "com.jxyden34.engram.beta",
-      "versionCode": 17,
+      "versionCode": 18,
       "adaptiveIcon": {
-        "backgroundColor": "#111317",
+        "backgroundColor": "#150a13",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "extra": {
-      "release": "3.4.1",
+      "release": "3.5.0",
       "eas": {
         "projectId": "4bfa32da-3316-4752-aa52-605ded14d3c2"
       }

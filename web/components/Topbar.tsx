@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Icon from "./Icon";
 import Link from "next/link";
 import { api } from "@/lib/api";
 
@@ -16,7 +17,10 @@ export default function Topbar({ eyebrow, title }: { eyebrow: string; title: str
       .then((v) => {
         setUser(v.username || v.actor);
         setAdmin(v.is_admin);
-        if (v.is_admin) api<{ unread: number }>("/api/v1/notifications").then(inbox => setUnread(inbox.unread)).catch(() => {});
+        if (v.is_admin)
+          api<{ unread: number }>("/api/v1/notifications")
+            .then((inbox) => setUnread(inbox.unread))
+            .catch(() => {});
       })
       .catch(() => {});
     return () => window.removeEventListener("engram-notifications", update);
@@ -29,11 +33,24 @@ export default function Topbar({ eyebrow, title }: { eyebrow: string; title: str
         <h1>{title}</h1>
       </div>
       <div className="row">
-        {admin && <Link className="ghostButton" href="/notifications">Notifications{unread > 0 ? " (" + unread + ")" : ""}</Link>}
-      <div className="userChip">
-        <span className="pulse" />
-        {user || "authenticated"}
-      </div></div>
+        {admin && (
+          <Link
+            className="alertLink"
+            href="/notifications"
+            aria-label={`Notifications, ${unread} unread`}
+            title="Notifications"
+          >
+            <Icon name="bell" size={20} />
+            {unread > 0 && <span>{unread}</span>}
+          </Link>
+        )}
+        <div className="userChip">
+          <span className="avatar" aria-hidden="true">
+            {user[0]?.toUpperCase()}
+          </span>
+          {user}
+        </div>
+      </div>
     </header>
   );
 }

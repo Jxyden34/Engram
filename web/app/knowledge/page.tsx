@@ -1,5 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useDisplay } from "@/components/DisplayPreferences";
 import Topbar from "@/components/Topbar";
 import Modal from "@/components/Modal";
 import NetworkMap from "@/components/NetworkMap";
@@ -48,12 +49,18 @@ export default function KnowledgePage() {
   const [type, setType] = useState("");
   const [confidence, setConfidence] = useState(0);
   const [focus, setFocus] = useState(false);
-  const [labels, setLabels] = useState(false);
+  const display = useDisplay();
+  const [labelsOverride, setLabels] = useState<boolean | null>(null);
+  const labels = labelsOverride ?? display.labels;
   const [showTimeline, setShowTimeline] = useState(false);
   const [timelineEvents, setTimelineEvents] = useState<GraphEvent[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState("");
   const [selectedId, setSelectedId] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("entity");
+    if (id && /^[a-f0-9-]{36}$/i.test(id)) setSelectedId(id);
+  }, []);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailError, setDetailError] = useState("");
   const [showAdd, setShowAdd] = useState(false);

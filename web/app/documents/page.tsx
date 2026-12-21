@@ -449,7 +449,7 @@ export default function DocumentsPage() {
                     {transcript?.id === d.id && <div role="region" aria-label="Transcript" style={{whiteSpace:"pre-wrap",maxWidth:420,overflowWrap:"anywhere"}}>{transcript?.text}</div>}
                     {previewId === d.id && <div style={{ marginTop: 12 }}>
                       {/* Direct same-origin request retains the authenticated session. */}
-                      <img loading="lazy" src={`/api/v1/documents/${encodeURIComponent(d.id)}/preview`} alt={`Preview of ${d.filename}`} style={{ display: "block", maxWidth: 260, maxHeight: 220, objectFit: "contain", borderRadius: 8, background: "#111317" }} />
+                      <img loading="lazy" src={`/api/v1/documents/${encodeURIComponent(d.id)}/preview`} alt={`Preview of ${d.filename}`} style={{ display: "block", maxWidth: 260, maxHeight: 220, objectFit: "contain", borderRadius: 8, background: "#201821" }} />
                     </div>}
                   </td>
                 </tr>

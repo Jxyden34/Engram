@@ -80,7 +80,7 @@ export default function IntelligencePage() {
       </form>
       {context && <>
         <p className="meta">Plan: <strong>{context.plan.intent}</strong> · {context.items.length} sources · about {context.estimated_tokens} tokens</p>
-        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 440, overflow: "auto", padding: 16, background: "#111317", borderRadius: 12 }}>{context.context}</pre>
+        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 440, overflow: "auto", padding: 16, background: "#201821", borderRadius: 12 }}>{context.context}</pre>
         <button className="ghostButton" onClick={async () => { await navigator.clipboard.writeText(context.context); setNotice("Context copied with source labels."); }}>Copy context</button>
       </>}
     </section>

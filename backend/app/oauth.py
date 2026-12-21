@@ -773,22 +773,22 @@ def render_consent(request_data: dict[str, Any], username: str, csrf_token: str)
 <style>
   :root {{ color-scheme: dark; }}
   * {{ box-sizing:border-box; }}
-  body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#0b0d10; color:#f2f4f7; font:14px system-ui,-apple-system,sans-serif; }}
-  main {{ width:min(620px,calc(100% - 32px)); background:#12161b; border:1px solid #2a313a; border-radius:18px; padding:28px; box-shadow:0 24px 80px #0008; }}
-  .logo {{ width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#b6ff4a;color:#10140b;font-weight:900;font-size:20px; }}
+  body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#140f16; color:#f2f4f7; font:14px system-ui,-apple-system,sans-serif; }}
+  main {{ width:min(620px,calc(100% - 32px)); background:#201821; border:1px solid #3b2d3b; border-radius:18px; padding:28px; box-shadow:0 24px 80px #0008; }}
+  .logo {{ width:42px;height:42px;border-radius:12px;display:block; }}
   h1 {{ margin:18px 0 7px; font-size:24px; }}
   p,li {{ color:#aeb6c2; line-height:1.55; }}
-  code {{ color:#d9ff9f; }}
-  .box {{ background:#0d1014;border:1px solid #242b33;border-radius:12px;padding:15px;margin:18px 0; }}
+  code {{ color:#ffccda; }}
+  .box {{ background:#1a121b;border:1px solid #3b2d3b;border-radius:12px;padding:15px;margin:18px 0; }}
   .meta {{ color:#798390;font-size:12px;overflow-wrap:anywhere; }}
   .buttons {{ display:flex;gap:10px;margin-top:22px; }}
   button {{ flex:1;border:1px solid #343b44;border-radius:10px;padding:11px 14px;background:#171b21;color:#fff;font-weight:700;cursor:pointer; }}
-  button.allow {{ background:#b6ff4a;border-color:#b6ff4a;color:#10140b; }}
+  button.allow {{ background:#ff9eb5;border-color:#ff9eb5;color:#20121b; }}
 </style>
 </head>
 <body>
 <main>
-  <div class="logo">M</div>
+  <img class="logo" src="/favicon.png" alt="Engram" referrerpolicy="no-referrer">
   <h1>Allow {html.escape(client['client_name'])}?</h1>
   <p>Signed in as <strong>{html.escape(username)}</strong>. This application is requesting access to your private Engram.</p>
   <p>Project: <strong>{html.escape(request_data['project_name'])}</strong>. Access stays in this project.</p>

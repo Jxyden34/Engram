@@ -51,7 +51,7 @@ def manifest(info):
     app=ET.SubElement(applications,tag('Application'),{'Id':'EngramSetup','Executable':'EngramInstaller.exe',
         'EntryPoint':'Windows.FullTrustApplication',tag('RuntimeBehavior','uap10'):'packagedClassicApp',tag('TrustLevel','uap10'):'mediumIL'})
     ET.SubElement(app,tag('VisualElements','uap'),{'DisplayName':'Engram Setup','Description':'Set up a private Engram server on this computer. Docker Desktop with Linux containers is required.',
-        'BackgroundColor':'#090a0c','Square150x150Logo':'Assets/Square150x150Logo.png','Square44x44Logo':'Assets/Square44x44Logo.png'})
+        'BackgroundColor':'#130e16','Square150x150Logo':'Assets/Square150x150Logo.png','Square44x44Logo':'Assets/Square44x44Logo.png'})
     capabilities=ET.SubElement(package,tag('Capabilities'))
     ET.SubElement(capabilities,tag('Capability','rescap'),{'Name':'runFullTrust'})
     return ET.tostring(package,encoding='utf-8',xml_declaration=True)

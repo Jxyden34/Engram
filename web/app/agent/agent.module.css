@@ -7,7 +7,7 @@
   padding: clamp(16px, 3vw, 24px);
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: linear-gradient(125deg, #1a2417, var(--panel) 62%);
+  background: linear-gradient(125deg, #492434, var(--panel) 62%);
 }
 
 .overviewHeader,
@@ -27,7 +27,7 @@
 .overviewHeader p {
   flex: 1 1 18rem;
   margin: 0;
-  color: #c4cdd2;
+  color: #f3e2e9;
   line-height: 1.55;
 }
 
@@ -69,7 +69,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: #b8c1cd;
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
 }
@@ -79,17 +79,17 @@
 }
 
 .views button[aria-pressed="true"] {
-  border-color: #425936;
-  background: #202c1b;
-  color: #d9ffb3;
+  border-color: #87435b;
+  background: #492434;
+  color: var(--accent);
 }
 
 .empty {
   padding: 24px 16px;
   text-align: center;
-  border: 1px dashed #383f48;
+  border: 1px dashed #564052;
   border-radius: 12px;
-  background: #101216;
+  background: var(--bg);
 }
 
 .empty p,
@@ -132,7 +132,7 @@
 .proposal a {
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: #6d7b65;
+  text-decoration-color: #a98e9f;
 }
 
 .proposal a:hover {
@@ -145,14 +145,14 @@
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #101216;
+  background: var(--bg);
 }
 
 .draft blockquote {
   margin: 0;
   padding: 8px 12px;
-  border-left: 2px solid #597543;
-  color: #c4cdd2;
+  border-left: 2px solid #87435b;
+  color: #f3e2e9;
 }
 
 .form {

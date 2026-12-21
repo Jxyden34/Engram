@@ -124,7 +124,7 @@ def commercial():
 class Branding(BaseModel):
     name:str=Field(default='Engram',min_length=1,max_length=80)
     tagline:str=Field(default='private cognition layer',max_length=160)
-    accent:str=Field(default='#b6ff4a',pattern=r'^#[0-9a-fA-F]{6}$')
+    accent:str=Field(default='#ff9eb5',pattern=r'^#[0-9a-fA-F]{6}$')
     logo:str=Field(default='',max_length=140000)
 
     @field_validator('name')
@@ -158,7 +158,11 @@ class Branding(BaseModel):
 def branding():
     if get_edition()!='commercial':return Branding().model_dump()
     with connect() as conn:
-        return dict(conn.execute('SELECT name,tagline,accent,logo FROM instance_branding WHERE singleton').fetchone())
+        saved = dict(conn.execute('SELECT name,tagline,accent,logo FROM instance_branding WHERE singleton').fetchone())
+    # Installations seeded with the original default follow the current theme.
+    # Leave any operator-customized branding and its stored values alone.
+    defaults = Branding().model_dump()
+    return defaults if saved == {**defaults, "accent": "#b6ff4a"} else saved
 
 
 @router.put('/branding')
