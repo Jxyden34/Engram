@@ -249,24 +249,68 @@ Content:\n{memory['content']}""")
         raise
 
 
+def _graph_profile(conn, owner_id):
+    return conn.execute("""
+        SELECT u.username, coalesce(nullif(trim(u.display_name), ''),u.username) AS display_name,
+               (SELECT count(*) FROM memories WHERE owner_id=u.id AND deleted_at IS NULL
+                  AND archived_at IS NULL) AS memories,
+               (SELECT count(*) FROM documents WHERE owner_id=u.id AND deleted_at IS NULL) AS documents,
+               (SELECT count(*) FROM events WHERE owner_id=u.id) AS events,
+               (SELECT count(DISTINCT l.entity_id) FROM memory_entity_links l
+                  JOIN memories m ON m.id=l.memory_id WHERE m.owner_id=u.id
+                  AND m.deleted_at IS NULL AND m.archived_at IS NULL) AS entities
+        FROM users u WHERE u.id=%s AND u.is_active
+    """, (owner_id,)).fetchone()
+
+
+def map_page(section, after=None, *, owner_id=None, include_archived=False):
+    """Independent UUID cursors preserve links across batches and disconnected memories."""
+    size = 500
+    with connect() as conn:
+        profile = None
+        if section == "memories":
+            if owner_id and after is None:
+                profile = _graph_profile(conn, owner_id)
+            rows = conn.execute("""
+                SELECT m.id, m.title, m.memory_type, m.updated_at, m.importance,
+                       m.archived_at IS NOT NULL AS archived,
+                       coalesce(m.owner_id=%s::uuid, false) AS mine,
+                       ARRAY(SELECT DISTINCT l.entity_id FROM memory_entity_links l
+                             WHERE l.memory_id=m.id ORDER BY l.entity_id) AS entity_ids
+                FROM memories m
+                WHERE m.deleted_at IS NULL AND (%s OR m.archived_at IS NULL)
+                  AND (%s::uuid IS NULL OR m.id > %s)
+                ORDER BY m.id LIMIT %s
+            """, (owner_id, include_archived, after, after, size + 1)).fetchall()
+        elif section == "entities":
+            rows = conn.execute("""
+                SELECT id, name, entity_type, aliases, description FROM entities
+                WHERE (%s::uuid IS NULL OR id > %s)
+                ORDER BY id LIMIT %s
+            """, (after, after, size + 1)).fetchall()
+        elif section == "relations":
+            rows = conn.execute("""
+                SELECT r.id, r.from_entity_id, r.to_entity_id, r.relation_type,
+                       r.confidence::float8 AS confidence, r.source_memory_id
+                FROM entity_relations r
+                WHERE (%s::uuid IS NULL OR r.id > %s)
+                  AND (r.source_memory_id IS NULL OR EXISTS (
+                    SELECT 1 FROM memories m WHERE m.id=r.source_memory_id
+                      AND m.deleted_at IS NULL AND (%s OR m.archived_at IS NULL)))
+                ORDER BY r.id LIMIT %s
+            """, (after, after, include_archived, size + 1)).fetchall()
+        else:
+            raise ValueError("Unknown map section")
+    return {"rows": rows[:size], "next": rows[size - 1]["id"] if len(rows) > size else None,
+            "profile": profile}
+
+
 def graph(limit: int = 60, offset: int = 0, entity_type: str | None = None, *,
           owner_id: str | None = None, only_mine: bool = False):
     limit = min(max(limit, 5), 240)
     offset = max(0, offset)
     with connect() as conn:
-        profile = None
-        if owner_id:
-            profile = conn.execute("""
-                SELECT u.username, coalesce(nullif(trim(u.display_name), ''),u.username) AS display_name,
-                       (SELECT count(*) FROM memories WHERE owner_id=u.id AND deleted_at IS NULL
-                          AND archived_at IS NULL) AS memories,
-                       (SELECT count(*) FROM documents WHERE owner_id=u.id AND deleted_at IS NULL) AS documents,
-                       (SELECT count(*) FROM events WHERE owner_id=u.id) AS events,
-                       (SELECT count(DISTINCT l.entity_id) FROM memory_entity_links l
-                          JOIN memories m ON m.id=l.memory_id WHERE m.owner_id=u.id
-                          AND m.deleted_at IS NULL AND m.archived_at IS NULL) AS entities
-                FROM users u WHERE u.id=%s AND u.is_active
-            """, (owner_id,)).fetchone()
+        profile = _graph_profile(conn, owner_id) if owner_id else None
         # Aggregate each side separately. Joining raw edges and mentions multiplies hub rows.
         nodes = conn.execute("""
             WITH mentions AS (

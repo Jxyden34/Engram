@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import PurePosixPath
+from typing import Literal
 from uuid import UUID
 from time import perf_counter, monotonic
 from starlette.concurrency import run_in_threadpool
@@ -1311,6 +1312,14 @@ def knowledge_graph(request: Request, limit: int = 60, offset: int = 0,
     if only_mine and not owner:
         raise HTTPException(status_code=403, detail="Sign in to view your own connections")
     return knowledge.graph(limit, offset, entity_type, owner_id=owner, only_mine=only_mine)
+
+
+@app.get("/api/v1/knowledge/map/{section}")
+def knowledge_map(request: Request, section: Literal["memories", "entities", "relations"],
+                  after: UUID | None = None, include_archived: bool = False):
+    principal = require(request, "memory:read")
+    owner = principal.user_id if principal.auth_type in {"session", "mobile"} else None
+    return knowledge.map_page(section, after, owner_id=owner, include_archived=include_archived)
 
 
 @app.get("/api/v1/knowledge/entities")
