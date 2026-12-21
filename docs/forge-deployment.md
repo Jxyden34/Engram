@@ -1,11 +1,12 @@
 # FORGE: approved Engram deployments
 
-> **Deployment status (30 November 2026):** The end-to-end image-build
-> bridge, private Tailscale API access, manual production release switch,
-> manual rollback, and GitHub Release-triggered no-op production dispatch
-> were all exercised successfully. Production continues to use Docker Compose
-> on Blackwall, **not Kubernetes**. Release-time database migrations and
-> full-host disaster recovery remain separate work.
+## Production releases
+
+A successful push to main builds the two images. Production promotion requires an increase to the root `VERSION` on main, successful push CI and a stable GitHub release tagged at that same commit. A docs-only change or a pipeline repair leaves the running version alone. The recovery workflow requires an explicit dispatch.
+
+The FORGE builder exports each amd64 image and uploads it in 16 MiB chunks with a checksum-pinned regctl binary. This keeps large Docker layers within the HTTPS proxy request limit. The public GitHub job waits for both packages before dispatching through the private controller. It then checks the public API version, web version and login page. The controller checks the worker processes locally.
+
+Before a version bump, check for database migrations and rehearse them against a restored backup. Container promotion does not run schema changes or reverse them on rollback.
 
 This repository has a GitHub-to-Forgejo bridge in `.github/workflows/forge-bridge.yml`.
 
@@ -72,5 +73,5 @@ Forgejo token scope names can vary by version. Select **specific repositories** 
 
 - The currently installed deploy controller's health-check URL must be verified against the actual production networking before a real deployment. Do not assume the sample `127.0.0.1:8080` or `/health` URLs are correct.
 - The controller does not automatically apply or roll back database migrations. Backup recency, backup restoreability, and migration compatibility remain separate release requirements.
-- The GitHub bridge requests a Forgejo workflow dispatch but cannot itself attest that the downstream deployment succeeded. Use Forgejo Actions as the source of truth for now.
+- The public check confirms the release version and login page. Consult the private deployment run for individual worker health and rollback details.
 - `workflow_run` only acts on successful `CI` **push** runs from `main`. A failed or newer mirror commit can suppress an older build request without affecting production.

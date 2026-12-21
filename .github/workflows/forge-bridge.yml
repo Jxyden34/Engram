@@ -123,11 +123,12 @@ jobs:
       - name: Verify published release points to a green main commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_SHA: ${{ inputs.release_sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin main
+          git fetch --no-tags origin main:refs/remotes/origin/main
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            RELEASE_SHA="${{ inputs.release_sha }}"
+            RELEASE_SHA="$REQUESTED_SHA"
             [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
             git cat-file -e "$RELEASE_SHA^{commit}" || {
               git fetch origin "$RELEASE_SHA"
@@ -145,6 +146,14 @@ jobs:
           # Require an actual published, stable release at the exact commit.
           release_version="$(git show "$RELEASE_SHA:VERSION" | tr -d '\r\n')"
           [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          test "$(git log --first-parent -1 --format=%H origin/main -- VERSION)" = "$RELEASE_SHA" || {
+            echo "Only the current VERSION change on main can be promoted." >&2
+            exit 1
+          }
+          previous="$(git show "$RELEASE_SHA^:VERSION" | tr -d '\r\n')"
+          test "$previous" != "$release_version"
+          test "$(printf '%s\n' "$previous" "$release_version" | sort -V | tail -1)" = "$release_version"
+          echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
           release_tag="v$release_version"
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag")"
           jq -e --arg tag "$release_tag" '
@@ -235,7 +244,7 @@ jobs:
 
           # GitHub releases and Forgejo image builds are separate workflows.
           # Check both exact-SHA package versions before production dispatch.
-          for attempt in $(seq 1 40); do
+          for attempt in $(seq 1 80); do
             ready=true
             for image in engram-api engram-web; do
               url="$FORGEJO_BASE/api/v1/packages/jxyden34/container/$image/forge-$RELEASE_SHA"
@@ -249,7 +258,7 @@ jobs:
                 }
               case "$code" in
                 200) echo "$image is published for $RELEASE_SHA" ;;
-                404) ready=false; echo "$image not published yet (attempt $attempt/40)" ;;
+                404) ready=false; echo "$image not published yet (attempt $attempt/80)" ;;
                 401|403)
                   echo "::error::Forgejo denied read access to $image (HTTP $code). The token in FORGEJO_PACKAGE_READ_TOKEN must have read:package scope and access to private packages owned by jxyden34. Repo-only tokens cannot grant package scope."
                   exit 1
@@ -261,7 +270,7 @@ jobs:
               echo "Both exact-SHA image packages available. Dispatch permitted."
               exit 0
             fi
-            if [ "$attempt" -lt 40 ]; then sleep 15; fi
+            if [ "$attempt" -lt 80 ]; then sleep 15; fi
           done
           echo "Timed out waiting for release images. Production was NOT dispatched." >&2
           exit 1
@@ -283,4 +292,23 @@ jobs:
             "$FORGEJO_BASE/api/v1/repos/jxyden34/forge-gitops/actions/workflows/engram-deploy.yml/dispatches"
 
           echo "Blackwall deployment requested for approved GitHub release $RELEASE_SHA"
-          echo "Confirm the final result in the private forge-gitops Actions run."
+      - name: Confirm the public API and web release on Blackwall
+        env:
+          HEALTH_URL: ${{ vars.ENGRAM_PUBLIC_HEALTH_URL || 'https://memory.hindley.tech/health' }}
+        run: |
+          set -euo pipefail
+          origin="${HEALTH_URL%/health}"
+          for attempt in $(seq 1 40); do
+            if curl -fsS --connect-timeout 5 --max-time 10 "$HEALTH_URL" | \
+                jq -e --arg v "$RELEASE_VERSION" '.status == "ok" and .version == $v' >/dev/null &&
+               curl -fsS --connect-timeout 5 --max-time 10 "$origin/engram-version.json?sha=$RELEASE_SHA" | \
+                jq -e --arg v "$RELEASE_VERSION" '.version == $v' >/dev/null &&
+               curl -fsS --connect-timeout 5 --max-time 10 "$origin/login" | grep -i 'username' >/dev/null; then
+              echo "Blackwall is serving Engram $RELEASE_VERSION."
+              exit 0
+            fi
+            echo "Waiting for the API and web app to serve $RELEASE_VERSION ($attempt/40)."
+            sleep 15
+          done
+          echo "::error::Blackwall did not confirm the expected release. Check the private deployment and rollback logs."
+          exit 1
