@@ -1,4 +1,4 @@
-# Engram
+# <img src="docs/favicon.png" width="42" alt=""> Engram
 
 > Your knowledge. Your context. Your server.
 
@@ -11,7 +11,11 @@ Ollama processing, source-aware search and controlled access for your AI clients
 **[Connect an MCP client](https://jxyden34.github.io/Engram/mcp.html)** ·
 **[Report feedback](https://github.com/Jxyden34/Engram/issues/new/choose)**
 
-**v3.7 beta editions:** Personal Community is free for noncommercial use. Commercial
+[![Engram v3.5.0 overview with a knowledge graph and sample project activity](docs/overview.png)](https://jxyden34.github.io/Engram/)
+
+**[Download the latest release](https://github.com/Jxyden34/Engram/releases/latest)** · [Preview display settings](docs/display.png) · [Upgrade from v3.4.1](docs/UPGRADING.md#v350-upgrade-from-v341)
+
+**Editions** — Personal Community is free for noncommercial use. Commercial
 is a separate paid build activated with a licence key. See the [license](LICENSE)
 and [usage guide](docs/LICENSING.md).
 
