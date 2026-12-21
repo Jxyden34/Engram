@@ -1,11 +1,17 @@
 export type Entity = {
   id: string; name: string; entity_type: string; description?: string;
+  memory?: MapMemory;
   aliases?: string[]; memory_count: number; relation_count?: number; my_memory_count?: number;
 };
 export type Relation = {
   id: string; from_entity_id: string; to_entity_id: string;
-  relation_type: string; confidence: number;
+  relation_type: string; confidence: number; source_memory_id?: string; memoryLink?: boolean;
 };
+export type MapMemory = {
+  id: string; title: string; memory_type: string; updated_at: string; importance: number;
+  mine: boolean; archived: boolean; entity_ids: string[];
+};
+export type MapEntity = Omit<Entity, 'memory_count'>;
 export type GraphProfile = {username:string;display_name:string;memories:number;documents:number;events:number;entities:number};
 export type Graph = { profile?: GraphProfile; nodes: Entity[]; edges: Relation[]; has_more?: boolean };
 export type Point = { x: number; y: number };
@@ -19,6 +25,62 @@ export const entityColour = (type: string) => typeColours[type] || typeColours.o
 export const nodeRadius = (node: Entity) => 13 + Math.min(12, Math.sqrt(Math.max(0, node.memory_count)) * 2);
 export const matchesEntity = (entity: Entity, query: string) =>
   [entity.name, entity.description || '', ...(entity.aliases || [])].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+
+type MapPage<T> = { rows: T[]; next: string | null; profile?: GraphProfile };
+export async function loadMap(request: <T>(url: string) => Promise<MapPage<T>>, archived: boolean, progress: (n: number) => void) {
+  let loaded = 0;
+  let profile: GraphProfile | undefined;
+  async function read<T>(section: string) {
+    const rows: T[] = [];
+    let after = '';
+    do {
+      const url = '/api/v1/knowledge/map/' + section + '?include_archived=' + archived;
+      const page = await request<T>(url + (after ? '&after=' + encodeURIComponent(after) : ''));
+      if (page.profile) profile = page.profile;
+      for (const row of page.rows) rows.push(row);
+      if (section !== 'relations') progress(loaded += page.rows.length);
+      if (page.next && page.next <= after) throw new Error("Map loading stalled. Please retry.");
+      after = page.next || '';
+    } while (after);
+    return rows;
+  }
+  const [memories, entities, relations] = await Promise.all([read<MapMemory>('memories'), read<MapEntity>('entities'), read<Relation>('relations')]);
+  return {profile, memories, entities, relations};
+}
+
+export type MapData = Awaited<ReturnType<typeof loadMap>>;
+// Namespace memory IDs so even identical UUIDs from different tables stay distinct.
+export function buildMap(data: MapData, mine: boolean, type: string): Graph {
+  const directory = new Map(data.entities.filter(e => !type || e.entity_type === type)
+    .map(e => [e.id, { ...e, memory_count: 0, my_memory_count: 0 }]));
+  const nodes: Entity[] = [], edges: Relation[] = [];
+  const owned = new Set<string>();
+  for (const m of data.memories) {
+    if (mine && !m.mine) continue;
+    const id = 'memory-' + m.id;
+    if (m.mine) owned.add(m.id);
+    let count = 0;
+    for (const target of m.entity_ids) {
+      const entity = directory.get(target);
+      if (!entity) continue;
+      entity.memory_count++;
+      if (m.mine) entity.my_memory_count++;
+      count++;
+      edges.push({id: id + '-' + target, from_entity_id:id, to_entity_id:target, memoryLink:true, relation_type:'linked', confidence:1});
+    }
+    if (type && !count) continue;
+    nodes.push({id, memory:m, name:m.title || 'Untitled memory', entity_type:'memory', memory_count:0, relation_count:count, my_memory_count:Number(m.mine)});
+  }
+  for (const [id,e] of directory) {
+    if (mine && !e.my_memory_count) directory.delete(id);
+    else nodes.push(e);
+  }
+  for (const r of data.relations) {
+    if (mine && (!r.source_memory_id || !owned.has(r.source_memory_id))) continue;
+    if (directory.has(r.from_entity_id) && directory.has(r.to_entity_id)) edges.push(r);
+  }
+  return {nodes, edges, profile:data.profile};
+}
 
 /** Filters never introduce edges whose endpoints are outside the visible map. */
 export function filterGraph(graph: Graph, query: string, type: string, confidence: number, focusId = ''): Graph {
@@ -146,6 +208,7 @@ export function graphClusters(graph: Graph): GraphCluster[] {
   const root = (id: string): string => {
     let current = id;
     while (parent.get(current) !== current) current = parent.get(current)!;
+    while (id !== current) { const next = parent.get(id)!; parent.set(id, current); id = next; }
     return current;
   };
   for (const edge of graph.edges) {
@@ -156,17 +219,23 @@ export function graphClusters(graph: Graph): GraphCluster[] {
   const grouped = new Map<string, Entity[]>();
   for (const node of nodes) {
     const id = root(node.id);
-    grouped.set(id, [...(grouped.get(id) || []), node]);
+    if (!grouped.has(id)) grouped.set(id, []);
+    grouped.get(id)!.push(node);
   }
-  return [...grouped.values()].map(members => {
-    const ids = new Set(members.map(node => node.id));
+  const counts = new Map<string, number>();
+  for (const edge of graph.edges) {
+    if (!parent.has(edge.from_entity_id) || !parent.has(edge.to_entity_id)) continue;
+    const id = root(edge.from_entity_id);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return [...grouped.entries()].map(([id, members]) => {
     const leader = [...members].sort((a, b) =>
       b.memory_count - a.memory_count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0];
     return {
       id: leader.id,
       entityIds: members.map(node => node.id),
       label: leader.name,
-      edgeCount: graph.edges.filter(edge => ids.has(edge.from_entity_id) && ids.has(edge.to_entity_id)).length,
+      edgeCount: counts.get(id) || 0,
     };
   }).sort((a, b) => b.entityIds.length - a.entityIds.length || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 }

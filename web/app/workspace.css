@@ -226,15 +226,15 @@
   .starMap .halo { transition:opacity .14s ease-out; }
 }
 @media (prefers-color-scheme:light) {
-  .shell:has(.overview, .settingsPage) {
+  .shell:has(.overview, .settingsPage, .mapPage) {
     color-scheme:light; --paper:#fdf7fa; --rail:#f9eff3; --surface:#fff; --raised:#f3e4eb;
     --line:#e9d8e0; --ink:#321a28; --subtle:#735366; --link:#9c264d; --selected:#ffe1e9; --signal:#186747;
     --text:var(--ink); --muted:var(--subtle); --border:var(--line);
   }
-  .shell:has(.overview, .settingsPage) :is(.input,.ghostButton,.button:not(.primary),.kbd,.badge,.codeBlock) {
+  .shell:has(.overview, .settingsPage, .mapPage) :is(.input,.ghostButton,.button:not(.primary),.kbd,.badge,.codeBlock) {
     color:var(--ink); background:var(--rail); border-color:var(--line);
   }
-  .shell:has(.overview, .settingsPage) .badge.ready { color:var(--signal); background:#def8ed; }
+  .shell:has(.overview, .settingsPage, .mapPage) .badge.ready { color:var(--signal); background:#def8ed; }
   .settingsPage :is(td,td strong,.field label) { color:var(--ink); border-color:var(--line); }
   .shell:has(.overview,.settingsPage) .button.primary { background:#99244b; border-color:#99244b; color:white; }
   .shell:has(.overview,.settingsPage) .sidebarFoot button { color:var(--subtle); }

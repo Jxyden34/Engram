@@ -94,3 +94,62 @@ def test_graph_pages_hub_evidence_and_project_boundary(monkeypatch):
             knowledge.get_entity(str(hub))
         assert error.value.status_code == 404
         conn.rollback()
+
+
+def test_memory_map_batches_include_unlinked_and_respect_visibility(monkeypatch):
+    with connect() as conn:
+        monkeypatch.setattr(knowledge, "connect", lambda: nullcontext(conn))
+
+        def new_project():
+            project = conn.execute(
+                "INSERT INTO projects(slug,name) VALUES (%s,'Map') RETURNING id",
+                (f"map-{uuid4().hex}",),
+            ).fetchone()["id"]
+            conn.execute("SELECT set_config('engram.project_id', %s, true)", (str(project),))
+
+        new_project()
+        user = conn.execute(
+            "INSERT INTO users(username,display_name,password_hash) VALUES (%s,'Alex','test') RETURNING id",
+            (f"map-{uuid4().hex}",),
+        ).fetchone()["id"]
+        conn.execute("""
+            INSERT INTO memories(title, content, created_by, updated_by, owner_id)
+            SELECT 'Memory ' || i, 'Evidence ' || i, 'test', 'test', %s
+            FROM generate_series(1, 503) i
+        """, (user,))
+        ids = [r["id"] for r in conn.execute("SELECT id FROM memories ORDER BY id")]
+        conn.execute("UPDATE memories SET archived_at=now() WHERE id=%s", (ids[0],))
+        conn.execute("UPDATE memories SET deleted_at=now() WHERE id=%s", (ids[1],))
+        conn.execute("""
+            INSERT INTO entities(name,normalized_name,created_by,updated_by)
+            SELECT 'Node ' || i,'node ' || i,'test','test' FROM generate_series(1,501) i
+        """)
+        first = knowledge.map_page("entities")
+        final = knowledge.map_page("entities", first["next"])
+        a, b = first["rows"][0]["id"], final["rows"][0]["id"]
+        assert len(first["rows"]) == 500 and len(final["rows"]) == 1
+        conn.execute("""
+            INSERT INTO memory_entity_links(memory_id, entity_id, role)
+            VALUES (%s,%s,'mentions'),(%s,%s,'about')
+        """, (ids[-1], b, ids[-1], b))
+        conn.execute("""
+            INSERT INTO entity_relations(from_entity_id,to_entity_id,relation_type,source_memory_id,created_by)
+            SELECT %s,%s,'uses',id,'test' FROM memories
+        """, (a, b))
+        page = knowledge.map_page("memories", owner_id=user)
+        end = knowledge.map_page("memories", page["next"], owner_id=user)
+        assert page["profile"]["memories"] == 501 and end["profile"] is None
+        assert [row["id"] for row in page["rows"] + end["rows"]] == ids[2:]
+        assert not end["next"] and end["rows"][0]["entity_ids"] == [b]
+        assert page["rows"][0]["entity_ids"] == [] and end["rows"][0]["mine"]
+        assert "content" not in end["rows"][0]
+        archived = knowledge.map_page("memories", include_archived=True)["rows"][0]
+        assert archived["id"] == ids[0] and archived["archived"] and not archived["mine"]
+        links = knowledge.map_page("relations")
+        last = knowledge.map_page("relations", links["next"])
+        assert {r["source_memory_id"] for r in links["rows"] + last["rows"]} == set(ids[2:])
+        assert all(r["from_entity_id"] == a and r["to_entity_id"] == b for r in links["rows"])
+        new_project()
+        for section in ("memories", "entities", "relations"):
+            assert not knowledge.map_page(section, owner_id=user, include_archived=True)["rows"]
+        conn.rollback()

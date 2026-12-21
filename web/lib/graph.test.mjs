@@ -132,3 +132,49 @@ test('quarter turn brings depth into view and pan translates projected coordinat
   const moved=project(front,{...camera,x:-30,y:12},600,600);
   assert.equal(moved.x,turned.x-30);assert.equal(moved.y,turned.y+12);
 });
+
+import {buildMap, loadMap} from './graph.ts';
+
+
+test('one map joins independent batches and includes unlinked memories and late entities',async()=>{
+  const items = {
+    memories: [{id:'a',title:'Unlinked',entity_ids:[],mine:true},
+      {id:'b',title:'Manual',entity_ids:['a','z'],mine:true},
+      {id:'other',title:'Shared',entity_ids:['z'],mine:false}],
+    entities: [node('a'),node('z','project')],
+    relations: [{...edge('e','a','z'),source_memory_id:'b'}, {...edge('other','a','z'),source_memory_id:'other'}],
+  };
+  const data=await loadMap(async url=>{
+    const u=new URL(url,'https://example.org');
+    assert.equal(u.searchParams.get('include_archived'),'false');
+    const rows=items[u.pathname.split('/').pop()];
+    const i=Number(u.searchParams.get('after')||0);
+    return {rows:[rows[i]],next:i+1<rows.length?String(i+1):null};
+  },false,()=>{});
+  const all=buildMap(data,false,'');
+  assert.equal(all.nodes.length,5);
+  assert.equal(all.edges.length,5);
+  assert.equal(all.nodes.find(n=>n.id==='z').memory_count,2);
+  assert.deepEqual(filterGraph(all,'Unlinked','',0).nodes.map(n=>n.id),['memory-a']);
+  assert.deepEqual(filterGraph(all,'Manual','',0).nodes.map(n=>n.id),['memory-b','a','z']);
+  const mine=buildMap(data,true,'');
+  assert.equal(mine.nodes.length,4);
+  assert.equal(mine.edges.length,3);
+  assert.equal(mine.nodes.find(n=>n.id==='z').memory_count,1);
+  assert.equal(mine.edges.some(e=>e.id==='other'),false);
+  assert.deepEqual(buildMap(data,true,'project').nodes.map(n=>n.id),['memory-b','z']);
+  await assert.rejects(loadMap(async()=>({rows:[],next:'same'}),false,()=>{}),/stalled/);
+});
+
+test('large map keeps every point in frame and clears the profile at fit zoom',()=>{
+  const memories=Array.from({length:10000},(_,i)=>({id:String(i),title:'Note '+i,entity_ids:[],memory_type:'note'}));
+  const points=arrangeSpace(buildMap({memories,entities:[],relations:[]},false,''));
+  assert.equal(points.size,10000);
+  for(const [w,h,hub] of [[280,400,51],[1000,690,65]]){
+    for(const p of points.values()){
+      const {x,y}=project(p,{...homeView,yaw:.9,pitch:-.33},w,h,hub);
+      assert(x>10 && x<w-10 && y>60 && y<h-60);
+      assert(Math.hypot(x-w/2,y-h/2)>hub);
+    }
+  }
+});
