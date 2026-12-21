@@ -12,7 +12,7 @@
 .preview input:focus-visible + label { outline:2px solid var(--rose); outline-offset:2px; }
 .preview label:hover { color:var(--text); }
 .preview figure { margin:14px 0 0; display:none; }
-#overview:checked ~ .overview, #display:checked ~ .display { display:block; }
+#graph:checked ~ .graph, #overview:checked ~ .overview, #display:checked ~ .display { display:block; }
 .preview figure a, .preview img { display:block; border-radius:16px; }
 .preview img { width:100%; height:auto; border:1px solid #714451; box-shadow:0 20px 65px #0005; }
 .preview figure a { cursor:zoom-in; }
@@ -30,3 +30,4 @@
   .nav nav { gap:10px; }
   .nav { flex-wrap:wrap; gap:12px; }
 }
+@media (max-width:430px) { .sample { position:static; display:block; margin-top:8px } .preview label { padding:0 9px } }

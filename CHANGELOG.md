@@ -50,7 +50,14 @@
 - Add explicitly saved project briefs with source fingerprints, project isolation, freshness checks and manual rebuild/review. Source memories remain unchanged.
 - Add migration 013 for saved briefs; see [rollout and limitations](docs/REFLECTION-BRIEFS.md).
 
-## 3.5.0 — release candidate
+## 3.5.2 — 2026-12-21
+
+- Explore up to 240 entities on the web knowledge graph. Rotate the map, zoom, pan or open a full view. Select a point to see its relationships, source memories and timeline evidence.
+- Your profile sits at the centre of the graph. Select it to see your project totals or filter the map to connections from memories you own. Other project members see their own profile.
+- Upload large image layers in chunks and check the deployed web and API versions. Automatic promotion requires a successful main build and a version increase.
+- No new database migrations are needed when upgrading from v3.5.0.
+
+## 3.5.0 — 2026-12-21
 
 - Explore connected memories on Overview, then open an entity in the full knowledge graph. Four expandable navigation groups keep all existing pages accessible.
 - Adjust density, graph visibility and labels in **Settings → Display**. Hide recent memory titles when sharing your screen. Preferences stay in this browser.
