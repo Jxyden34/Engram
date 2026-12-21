@@ -22,8 +22,23 @@ for job_name, job in jobs.items():
         run = step["run"]
         assert isinstance(run, str), f"Malformed run script in {job_name}"
         proc = subprocess.run(
-            ["sh", "-n"], input=run, text=True, capture_output=True, check=False
+            ["sh", "-n"], input=run.encode(), capture_output=True, check=False
         )
         if proc.returncode:
             raise AssertionError(f"{job_name}: {step['name']}: {proc.stderr}")
 print("Forgejo workflow YAML and shell syntax verified.")
+
+# Verify the production promotion boundary as well as the private builder.
+for filename in ("auto-release", "forge-bridge", "recover-release"):
+    workflow = yaml.load(Path(f".github/workflows/{filename}.yml").read_text(), Loader=yaml.BaseLoader)
+    if filename == "recover-release":
+        assert set(workflow["on"]) == {"workflow_dispatch"}, "Recovery must be manual"
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "run" in step:
+                subprocess.run(["bash", "-n"], input=step["run"].encode(), check=True)
+
+bridge = Path(".github/workflows/forge-bridge.yml").read_text()
+assert "git log --first-parent -1 --format=%H origin/main -- VERSION" in bridge
+assert "engram-version.json" in bridge and '.status == "ok"' in bridge
+print("Release workflow shell syntax and promotion guards verified.")

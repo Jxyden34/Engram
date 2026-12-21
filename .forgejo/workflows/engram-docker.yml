@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Install Git
-        run: apk add --no-cache git
+        run: apk add --no-cache git curl
 
       - name: Validate requested commit
         run: |
@@ -67,20 +67,28 @@ jobs:
           set -eu
           test -n "$REGISTRY_TOKEN" || { echo "REGISTRY_TOKEN missing" >&2; exit 1; }
 
-          REGISTRY="git.hindley.tech/jxyden34"
-          TAG="forge-$BUILD_SHA"
-          trap 'docker logout git.hindley.tech >/dev/null 2>&1 || true' EXIT
-
-          printf '%s' "$REGISTRY_TOKEN" | \
-            docker login git.hindley.tech \
-              --username jxyden34 --password-stdin
-
-          docker tag "engram-api:$TAG" "$REGISTRY/engram-api:$TAG"
-          docker tag "engram-web:$TAG" "$REGISTRY/engram-web:$TAG"
-
-          docker push "$REGISTRY/engram-api:$TAG"
-          docker push "$REGISTRY/engram-web:$TAG"
-
+          # Bound HTTP requests even when an individual image layer exceeds the proxy limit.
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          export REGCTL_CONFIG="$tmp/config.json"
+          curl --fail --location --retry 3 --max-time 120 \
+            https://github.com/regclient/regclient/releases/download/v0.12.0/regctl-linux-amd64 \
+            -o "$tmp/regctl"
+          echo "5d29de7d03b04b50e03d7504bf57430d0d0cb434ffa126989b09960f1b0180e4  $tmp/regctl" | sha256sum -c -
+          chmod 700 "$tmp/regctl"
+          registry=git.hindley.tech
+          "$tmp/regctl" registry set "$registry" --blob-max 16777216 --blob-chunk 16777216
+          printf '%s' "$REGISTRY_TOKEN" | "$tmp/regctl" registry login "$registry" -u jxyden34 --pass-stdin
+          unset REGISTRY_TOKEN
+          for image in engram-api engram-web; do
+            tag="$image:forge-$BUILD_SHA"
+            remote="$registry/jxyden34/$tag"
+            docker image save --platform linux/amd64 -o "$tmp/image.tar" "$tag"
+            "$tmp/regctl" image import "$remote" "$tmp/image.tar"
+            "$tmp/regctl" image digest "$remote"
+            rm "$tmp/image.tar"
+          done
           echo "Published both Engram images for GitHub commit $BUILD_SHA"
 
       - name: Optional Telegram build outcome
