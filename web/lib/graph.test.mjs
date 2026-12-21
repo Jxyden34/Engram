@@ -106,3 +106,29 @@ test('graph clusters include only connected project-scoped sample nodes',()=>{
  assert.equal(graphClusters(reduced).every(c=>c.entityIds.length===1),true);
  assert.deepEqual(graphClusters({nodes:[],edges:[]}),[]);
 });
+
+import {arrangeSpace,homeView,project} from './spatial.ts';
+
+test('orbit layout handles missing links, is stable and fits every entity on screen',()=>{
+  const layout=arrangeSpace(graph);
+  assert.deepEqual(layout,arrangeSpace({...graph,nodes:[...graph.nodes].reverse()}));
+  assert.equal(layout.size,graph.nodes.length);
+  assert.equal(arrangeSpace({nodes:[],edges:[]}).size,0);
+  assert.deepEqual(arrangeSpace({nodes:[node('solo')],edges:[]}).get('solo'),{x:0,y:0,z:0});
+  for(const [w,h] of [[280,410],[950,630]]){
+    for(const p of layout.values())for(const a of [0,1,3,5]){
+      const {x,y,z}=project(p,{...homeView,yaw:a,pitch:a/2},w,h);
+      assert(x>=0 && x<w && y>=0 && y<h && Math.abs(z)<=1.00001);
+    }
+  }
+});
+
+test('quarter turn brings depth into view and pan translates projected coordinates',()=>{
+  const camera={...homeView,yaw:Math.PI/2};
+  const front={x:0,y:0,z:1};
+  const start=project(front,homeView,600,600);
+  const turned=project(front,camera,600,600);
+  assert(turned.x>start.x && Math.abs(turned.z)<.0001);
+  const moved=project(front,{...camera,x:-30,y:12},600,600);
+  assert.equal(moved.x,turned.x-30);assert.equal(moved.y,turned.y+12);
+});

@@ -50,11 +50,26 @@ def test_graph_pages_hub_evidence_and_project_boundary(monkeypatch):
         """, (uuid4().hex, memory))
         conn.execute("UPDATE entities SET entity_type='topic' WHERE id=%s", (hub,))
         assert [n["id"] for n in knowledge.graph(entity_type="topic")["nodes"]] == [hub]
+        user = conn.execute(
+            "INSERT INTO users(username,display_name,password_hash) VALUES (%s,'Alex','test') RETURNING id",
+            (f"graph-{uuid4().hex}",),
+        ).fetchone()["id"]
+        conn.execute("UPDATE memories SET owner_id=%s WHERE id=%s", (user, memory))
+        personal = knowledge.graph(500, owner_id=str(user))
+        assert len(personal["nodes"]) == 240
+        assert personal["profile"]["display_name"] == "Alex"
+        assert personal["profile"]["memories"] == personal["profile"]["entities"] == 1
+        assert personal["nodes"][0]["my_memory_count"] == 1
+        assert sum(n["my_memory_count"] for n in personal["nodes"]) == 1
+        mine = knowledge.graph(owner_id=str(user), only_mine=True)
+        assert [n["id"] for n in mine["nodes"]] == [hub]
+        assert not mine["has_more"]
         start = monotonic()
         first = knowledge.graph(40)
         second = knowledge.graph(40, 40)
         detail = knowledge.get_entity(str(hub), limit=25)
         assert monotonic() - start < 5
+        assert "profile" not in first and "my_memory_count" not in first["nodes"][0]
         assert first["has_more"] and len(first["nodes"]) == 40
         assert first["nodes"][0]["relation_count"] == 1999
         assert {n["id"] for n in first["nodes"]}.isdisjoint(n["id"] for n in second["nodes"])
@@ -68,6 +83,7 @@ def test_graph_pages_hub_evidence_and_project_boundary(monkeypatch):
         ).fetchone()["id"]
         conn.execute("SELECT set_config('engram.project_id', %s, true)", (str(second_project),))
         assert knowledge.graph()["nodes"] == []
+        assert knowledge.graph(owner_id=str(user))["profile"]["memories"] == 0
         other = conn.execute("""
             INSERT INTO entities(name,normalized_name,entity_type,created_by,updated_by)
             VALUES ('Node 1','node 1','topic','test','test') RETURNING id
