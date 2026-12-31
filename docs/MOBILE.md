@@ -1,8 +1,8 @@
 # Engram mobile preview (iOS and Android)
 
-## v3.5.2 appearance
+## v3.5.3 mobile metadata
 
-The app and release metadata are 3.5.2. The new icon and splash artwork require a native build (Android version code 19, iOS build 16). The existing Expo runtime identifier stays at 3.7.2-native1 for compatibility with the current native modules. Changing the product version does not publish a build or an OTA update.
+The app and release metadata are 3.5.3. The new icon and splash artwork require a native build (Android version code 20, iOS build 17). The existing Expo runtime identifier stays at 3.7.2-native1 for compatibility with the current native modules. Changing the product version does not publish a build or an OTA update.
 
 ## v3.4.0 native Timeline offline cache
 
