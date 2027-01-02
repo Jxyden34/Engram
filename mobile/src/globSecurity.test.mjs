@@ -61,7 +61,7 @@ test('glob cancellation stops new directory reads across published entry points'
       { pattern: ['src/*', 'packages/*'], extra: {} },
       { pattern: '**', extra: { realpath: true, stat: true, follow: true, nodir: true } },
     ]) {
-      for (const mode of ['promise', 'stream', 'iterator', 'sync', 'syncStream']) {
+      for (const mode of ['promise', 'iterator', 'sync', 'syncIterator']) {
         const controller = new AbortController();
         const reason = new Error('cancel fixture walk');
         let reads = 0;
@@ -85,18 +85,13 @@ test('glob cancellation stops new directory reads across published entry points'
         const options = { cwd, fs: countedFs, signal: controller.signal, ...scenario.extra };
         if (mode === 'sync') {
           assert.throws(() => glob.globSync(scenario.pattern, options), error => error === reason);
-        } else if (mode === 'syncStream') {
-          // A synchronous stream may finish before an async iterator subscribes.
-          // Its cancellation must still stop filesystem work.
-          const walk = glob.globStreamSync(scenario.pattern, options);
-          walk.on('error', error => assert.equal(error, reason));
-          try { for await (const ignored of walk) { /* drain */ } }
-          catch (error) { assert.equal(error, reason); }
+        } else if (mode === 'syncIterator') {
+          assert.throws(() => [...glob.globIterateSync(scenario.pattern, options)], error => error === reason);
         } else {
           await assert.rejects(async () => {
             if (mode === 'promise') await glob.glob(scenario.pattern, options);
             else {
-              const walk = mode === 'stream' ? glob.globStream(scenario.pattern, options) : glob.globIterate(scenario.pattern, options);
+              const walk = glob.globIterate(scenario.pattern, options);
               for await (const ignored of walk) { /* drain until cancellation */ }
             }
           }, error => error === reason, mode);
@@ -113,22 +108,33 @@ test('glob cancellation stops new directory reads across published entry points'
   }
 });
 
-test('glob keeps workspace, dotfile, ignore and paused stream matching', async t => {
+test('glob keeps workspace, dotfile, ignore and paused iterator matching', async t => {
   const cwd = fixture(t);
   const options = { cwd, nodir: true, dot: true, posix: true, ignore: 'node_modules/**' };
   const expected = ['.hidden/note.ts', 'packages/a/index.ts', 'src/a.ts'];
   for (const glob of globVariants) {
     assert.deepEqual((await glob.glob('**/*.ts', options)).sort(), expected);
     assert.deepEqual(glob.globSync('**/*.ts', options).sort(), expected);
-    const stream = glob.globStream('**/*', options);
+    const walk = glob.globIterate('**/*', options);
+    const first = await walk.next();
+    assert.equal(first.done, false);
     await new Promise(resolve => setTimeout(resolve, 20));
-    const values = [];
-    for await (const value of stream) values.push(value);
+    const values = [first.value];
+    for await (const value of walk) values.push(value);
     assert.deepEqual(values.sort(), glob.globSync('**/*', options).sort());
   }
+});
+
+test('Expo CLI first-match lookup returns at most one file and respects cancellation', async t => {
+  const cwd = fixture(t);
   const { everyMatchAsync, anyMatchAsync } = cli('./build/src/utils/glob.js');
   assert.deepEqual((await everyMatchAsync('packages/*/index.ts', { cwd, posix: true })).sort(), ['packages/a/index.ts']);
-  assert.equal((await anyMatchAsync('**/*.ts', { cwd })).length, 1);
+  const matches = await anyMatchAsync('**/*.ts', { cwd, posix: true, ignore: 'node_modules/**' });
+  assert.equal(matches.length, 1);
+  assert.ok(['src/a.ts', 'packages/a/index.ts'].includes(matches[0]));
+  assert.deepEqual(await anyMatchAsync('**/*.missing', { cwd }), []);
+  const reason = new Error('cancel first match');
+  await assert.rejects(anyMatchAsync('**/*.ts', { cwd, signal: AbortSignal.abort(reason) }), error => error === reason);
 });
 
 test('minimatch bounds optimization growth while preserving ordinary matching', () => {
